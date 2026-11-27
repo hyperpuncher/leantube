@@ -2,7 +2,6 @@ package main
 
 import clay "../vendor/clay"
 import "core:c"
-import "core:fmt"
 import "core:math"
 import sdl "vendor:sdl3"
 import img "vendor:sdl3/image"
@@ -25,23 +24,23 @@ Icon :: enum {
 	Spinner,
 	Hide,
 }
-ICON_FILES :: [Icon]string {
-	.Play              = "play",
-	.Pause             = "pause",
-	.Slower            = "minus",
-	.Faster            = "plus",
-	.Account           = "user-round",
-	.Search            = "search",
-	.Subscriptions     = "gallery-vertical-end",
-	.Watch_Later       = "clock",
-	.Watch_Later_Saved = "clock-check",
-	.History           = "rotate-ccw-clock",
-	.Check             = "check",
-	.Home              = "house",
-	.Playlists         = "list-video",
-	.Liked             = "thumbs-up",
-	.Spinner           = "loader-circle",
-	.Hide              = "eye-off",
+ICON_DATA :: [Icon][]u8 {
+	.Play              = #load("../app/icons/play.svg"),
+	.Pause             = #load("../app/icons/pause.svg"),
+	.Slower            = #load("../app/icons/minus.svg"),
+	.Faster            = #load("../app/icons/plus.svg"),
+	.Account           = #load("../app/icons/user-round.svg"),
+	.Search            = #load("../app/icons/search.svg"),
+	.Subscriptions     = #load("../app/icons/gallery-vertical-end.svg"),
+	.Watch_Later       = #load("../app/icons/clock.svg"),
+	.Watch_Later_Saved = #load("../app/icons/clock-check.svg"),
+	.History           = #load("../app/icons/rotate-ccw-clock.svg"),
+	.Check             = #load("../app/icons/check.svg"),
+	.Home              = #load("../app/icons/house.svg"),
+	.Playlists         = #load("../app/icons/list-video.svg"),
+	.Liked             = #load("../app/icons/thumbs-up.svg"),
+	.Spinner           = #load("../app/icons/loader-circle.svg"),
+	.Hide              = #load("../app/icons/eye-off.svg"),
 }
 icons: [Icon]^sdl.Texture
 icon_pixels: c.int
@@ -67,10 +66,8 @@ open_icons :: proc(renderer: ^sdl.Renderer) -> bool {
 	pixels := c.int(math.ceil(scaled(48)))
 	if icon_pixels == pixels {return true}
 	close_icons()
-	for file, i in ICON_FILES {
-		path := fmt.caprintf("%s/icons/%s.svg", app_directory, file)
-		stream := sdl.IOFromFile(path, "rb")
-		delete(path)
+	for data, i in ICON_DATA {
+		stream := sdl.IOFromConstMem(raw_data(data), len(data))
 		if stream == nil {return false}
 		surface := img.LoadSizedSVG_IO(stream, pixels, pixels)
 		_ = sdl.CloseIO(stream)

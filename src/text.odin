@@ -60,9 +60,16 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	text_engine = ttf.CreateRendererTextEngineWithProperties(properties)
 	if text_engine == nil {return false}
 	// Fallbacks are optional. Missing fonts must not prevent startup.
+	GEIST_FONT :: #load("../app/fonts/Geist.ttf")
+	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
 	sources: [len(FALLBACK_FONT_PATHS)]^ttf.Font
 	for path, i in FALLBACK_FONT_PATHS {
 		if string(path) == "" {continue}
+		if path == "fonts/NotoSansMath.ttf" {
+			stream := sdl.IOFromConstMem(raw_data(MATH_FONT), len(MATH_FONT))
+			if stream != nil {sources[i] = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))}
+			continue
+		}
 		resolved := path
 		owned: cstring
 		defer delete(owned)
@@ -73,16 +80,24 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 		sources[i] = ttf.OpenFont(resolved, f32(text_sizes[.Body]))
 	}
 	defer for source in sources {if source != nil {ttf.CloseFont(source)}}
-	path := fmt.caprintf("%s/fonts/Geist.ttf", app_directory)
-	defer delete(path)
 	for size, style in text_sizes {
+		stream := sdl.IOFromConstMem(raw_data(GEIST_FONT), len(GEIST_FONT))
+		if stream == nil {return false}
 		// Geist's sixth named instance is SemiBold (600).
 		face: sdl.Sint64 = style == .Player_Title ? 6 << 16 : 0
 		configured :=
-			sdl.SetStringProperty(properties, ttf.PROP_FONT_CREATE_FILENAME_STRING, path) &&
+			sdl.SetPointerProperty(properties, ttf.PROP_FONT_CREATE_IOSTREAM_POINTER, stream) &&
+			sdl.SetBooleanProperty(
+				properties,
+				ttf.PROP_FONT_CREATE_IOSTREAM_AUTOCLOSE_BOOLEAN,
+				true,
+			) &&
 			sdl.SetFloatProperty(properties, ttf.PROP_FONT_CREATE_SIZE_FLOAT, f32(size)) &&
 			sdl.SetNumberProperty(properties, ttf.PROP_FONT_CREATE_FACE_NUMBER, face)
-		if !configured {return false}
+		if !configured {
+			_ = sdl.CloseIO(stream)
+			return false
+		}
 		fonts[style] = ttf.OpenFontWithProperties(properties)
 		if fonts[style] == nil {return false}
 		for source, i in sources {
