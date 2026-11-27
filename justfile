@@ -62,6 +62,14 @@ screenshots: host-qr
 dev *args: host-qr
 	@bun scripts/ui.ts --dev {{args}}
 
+# Build a self-contained Linux x86_64 binary.
+build-linux-amd64: host-qr
+	bash scripts/build-linux.sh amd64
+
+# Build a self-contained Linux arm64 binary (cross-compiles when SYSROOT is set).
+build-linux-arm64:
+	bash scripts/build-linux.sh arm64
+
 # Check native YouTube and SponsorBlock HTTPS on the B9 without opening an app.
 test-tv-http:
 	bash scripts/test-tv-http.sh
