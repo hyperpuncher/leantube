@@ -84,6 +84,7 @@ fill_rect :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, color: clay.Color) -
 PLAYER_FADE_ALPHA :: 216 // 85% opacity in SDL's 8-bit alpha.
 fade_textures: [2]^sdl.Texture
 fade_heights: [2]i32
+overlay_external_fades: bool
 
 bayer_value :: proc(x, y: int) -> u8 {
 	quad := [4]u8{0, 2, 3, 1}
@@ -188,6 +189,7 @@ render :: proc(renderer: ^sdl.Renderer, wheel: f32 = 0, dt: f32 = 1.0 / 60) -> b
 	toast_layout()
 	commands := clay.EndLayout(0)
 	if controls_visible &&
+	   !overlay_external_fades &&
 	   (!player_fade(renderer, "player-header", true, scaled(32)) ||
 			   !player_fade(renderer, "controls", false, scaled(80))) {return false}
 	if browsing && library_focus_pending {

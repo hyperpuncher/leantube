@@ -39,6 +39,116 @@ rounded_progress :: proc(
 // SDL geometry has no edge antialiasing. A one-pixel alpha fringe smooths
 // rounded fills and images without masks, render targets, or another renderer.
 // A wider fringe gives popup shadows the same fade without a blur texture.
+overlay_surface: ^sdl.Surface
+
+// Exact sub-pixel SDF rounded-rect/circle rasterizer for SDL's software renderer.
+// SDL's SW_QueueGeometry truncates float vertices to integers and allocates a temp
+// surface per blended triangle, making small circles jagged and slow on CPU.
+@(private = "file")
+rounded_shape_sw :: proc(
+	renderer: ^sdl.Renderer,
+	surface: ^sdl.Surface,
+	rect: sdl.FRect,
+	corners: clay.CornerRadius,
+	color: clay.Color,
+	edge_width: f32,
+) -> bool {
+	if !sdl.FlushRenderer(renderer) {return false}
+	pad := i32(math.ceil(max(edge_width, 1) * 0.5)) + 1
+	x0 := max(i32(0), i32(math.floor(rect.x)) - pad)
+	y0 := max(i32(0), i32(math.floor(rect.y)) - pad)
+	x1 := min(surface.w, i32(math.ceil(rect.x + rect.w)) + pad)
+	y1 := min(surface.h, i32(math.ceil(rect.y + rect.h)) + pad)
+	if sdl.RenderClipEnabled(renderer) {
+		clip: sdl.Rect
+		if sdl.GetRenderClipRect(renderer, &clip) {
+			x0 = max(x0, clip.x)
+			y0 = max(y0, clip.y)
+			x1 = min(x1, clip.x + clip.w)
+			y1 = min(y1, clip.y + clip.h)
+		}
+	}
+	if x0 >= x1 || y0 >= y1 {return true}
+
+	cx := rect.x + rect.w * 0.5
+	cy := rect.y + rect.h * 0.5
+	hx := rect.w * 0.5
+	hy := rect.h * 0.5
+	max_r := min(hx, hy)
+	inv_edge := 1.0 / max(edge_width, 1.0)
+	sr, sg, sb := color[0], color[1], color[2]
+	base_a := color[3] / 255.0
+	sr_u8, sg_u8, sb_u8 := u8(clamp(sr, 0, 255)), u8(clamp(sg, 0, 255)), u8(clamp(sb, 0, 255))
+	pixels := ([^]u8)(surface.pixels)
+	pitch := int(surface.pitch)
+
+	for py in y0 ..< y1 {
+		dy := (f32(py) + 0.5) - cy
+		row := pixels[int(py) * pitch:]
+		for px in x0 ..< x1 {
+			dx := (f32(px) + 0.5) - cx
+			raw_r: f32
+			if dy < 0 {
+				raw_r = dx < 0 ? corners.topLeft : corners.topRight
+			} else {
+				raw_r = dx < 0 ? corners.bottomLeft : corners.bottomRight
+			}
+			r := clamp(raw_r, 0, max_r)
+			qx := abs(dx) - (hx - r)
+			qy := abs(dy) - (hy - r)
+			d := math.hypot(max(qx, f32(0)), max(qy, f32(0))) + min(max(qx, qy), f32(0)) - r
+			cov := clamp(0.5 - d * inv_edge, 0, 1)
+			if cov <= 0 {continue}
+			sa := base_a * cov
+			off := int(px) * 4
+			if sa >= 0.998 {
+				row[off + 0] = sb_u8
+				row[off + 1] = sg_u8
+				row[off + 2] = sr_u8
+				row[off + 3] = 255
+			} else {
+				da := f32(row[off + 3]) / 255.0
+				if da <= 0 {
+					row[off + 0] = sb_u8
+					row[off + 1] = sg_u8
+					row[off + 2] = sr_u8
+					row[off + 3] = u8(clamp(math.round(sa * 255.0), 0, 255))
+				} else {
+					inv_sa := 1.0 - sa
+					out_a := sa + da * inv_sa
+					if out_a > 0 {
+						inv_oa := 1.0 / out_a
+						w_dst := da * inv_sa
+						row[off + 0] = u8(
+							clamp(
+								math.round((sb * sa + f32(row[off + 0]) * w_dst) * inv_oa),
+								0,
+								255,
+							),
+						)
+						row[off + 1] = u8(
+							clamp(
+								math.round((sg * sa + f32(row[off + 1]) * w_dst) * inv_oa),
+								0,
+								255,
+							),
+						)
+						row[off + 2] = u8(
+							clamp(
+								math.round((sr * sa + f32(row[off + 2]) * w_dst) * inv_oa),
+								0,
+								255,
+							),
+						)
+						row[off + 3] = u8(clamp(math.round(out_a * 255.0), 0, 255))
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
 rounded_shape :: proc(
 	renderer: ^sdl.Renderer,
 	rect: sdl.FRect,
@@ -49,6 +159,9 @@ rounded_shape :: proc(
 	edge_width: f32 = 1,
 ) -> bool {
 	if rect.w <= 0 || rect.h <= 0 {return true}
+	if overlay_surface != nil && texture == nil {
+		return rounded_shape_sw(renderer, overlay_surface, rect, corners, color, edge_width)
+	}
 	SEGMENTS :: 12
 	POINTS :: 4 * (SEGMENTS + 1)
 	vertices: [POINTS * 2 + 1]sdl.Vertex

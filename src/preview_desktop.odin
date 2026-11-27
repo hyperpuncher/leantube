@@ -27,8 +27,24 @@ snapshot :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface, name: string) {
 }
 
 main :: proc() {
-	app_directory = "app"
-	auth_directory = "build/dev"
+	if os.exists("app/fonts/Geist.ttf") {
+		app_directory = "app"
+	} else if home := os.get_env("HOME", context.allocator); home != "" {
+		app_directory = strings.concatenate({home, "/.local/share/leantube"})
+		delete(home)
+	} else {
+		app_directory = "app"
+	}
+	when UI_TEST || DEV_SMOKE {
+		auth_directory = "build/dev"
+	} else {
+		if pref := sdl.GetPrefPath("hyperpuncher", "leantube"); pref != nil {
+			auth_directory = strings.trim_right(strings.clone(string(cstring(pref))), "/")
+			sdl.free(rawptr(pref))
+		} else {
+			auth_directory = "build/dev"
+		}
+	}
 	window: ^sdl.Window
 	surface: ^sdl.Surface
 	renderer: ^sdl.Renderer
@@ -43,17 +59,27 @@ main :: proc() {
 		assert(sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2"))
 		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
 		assert(string(sdl.GetCurrentVideoDriver()) == "wayland")
+		is_tv := os.exists(AMLOGIC_VPU_CARD)
+		playback_limits = {
+			{codec = "vp9", width = 3840, height = 2160, fps = 60},
+			{codec = "hevc", width = 3840, height = 2160, fps = 60},
+			{codec = "h264", width = 3840, height = 2160, fps = 60},
+			{
+				codec = "av1",
+				width = is_tv ? 0 : 3840,
+				height = is_tv ? 0 : 2160,
+				fps = is_tv ? 0 : 60,
+			},
+		}
+		win_flags: sdl.WindowFlags =
+			is_tv ? {.FULLSCREEN, .HIGH_PIXEL_DENSITY} : {.RESIZABLE, .HIGH_PIXEL_DENSITY}
+		win_w: i32 = is_tv ? 1920 : 1280
+		win_h: i32 = is_tv ? 1080 : 720
 		assert(
-			sdl.CreateWindowAndRenderer(
-				"LeanTube · local UI preview (no playback)",
-				1280,
-				720,
-				{.RESIZABLE, .HIGH_PIXEL_DENSITY},
-				&window,
-				&renderer,
-			),
+			sdl.CreateWindowAndRenderer("LeanTube", win_w, win_h, win_flags, &window, &renderer),
 			string(sdl.GetError()),
 		)
+		if is_tv {_ = sdl.HideCursor()}
 	} else {
 		width, height: i32 = 1920, 1080
 		if os.args[1] == "720p" {width, height = 1280, 720}
