@@ -1,4 +1,5 @@
 build/
+vendor/clay/linux-arm64/
 node_modules/
 .cache/
 .env

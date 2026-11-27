@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LeanTube
+Comment=YouTube client for TV
+Exec=/home/alarm/.local/bin/leantube
+Icon=leantube
+Terminal=false
+Categories=AudioVideo;Video;Player;

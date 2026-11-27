@@ -58,7 +58,7 @@ test-ui: host-qr
 screenshots: host-qr
 	bun scripts/ui.ts --screenshots
 
-# Open a local Wayland UI preview. No TV commands or media playback.
+# Open a local Wayland UI preview.
 dev *args: host-qr
 	@bun scripts/ui.ts --dev {{args}}
 

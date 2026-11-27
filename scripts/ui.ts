@@ -12,7 +12,6 @@ await $`mkdir -p ${directory}`.quiet();
 await $`odin build src -vet -define:UI_TEST=${!dev} -define:DEV_SMOKE=${smoke} -define:UI_SCREENSHOTS=${screenshots} -out:${binary}`;
 if (!buildOnly) {
 	if (dev) {
-		console.log("native YouTube search; local playback is UI-only");
 		await $`${binary}`;
 	} else {
 		const sizes = screenshots ? ["720p", "1080p", "1440p", "4k"] : ["1080p"];
