@@ -62,13 +62,25 @@ screenshots: host-qr
 dev *args: host-qr
 	@bun scripts/ui.ts --dev {{args}}
 
+# Build the native Linux release binary (used by PKGBUILD).
+build-linux: host-qr
+	bash scripts/build-linux.sh
+
 # Build a self-contained Linux x86_64 binary.
 build-linux-amd64: host-qr
 	bash scripts/build-linux.sh amd64
 
-# Build a self-contained Linux arm64 binary (cross-compiles when SYSROOT is set).
+# Build a self-contained Linux arm64 binary (defaults to ~/.cache/arm64-sysroot when cross-compiling).
 build-linux-arm64:
 	bash scripts/build-linux.sh arm64
+
+bundle: build-linux
+	sh packaging/linux/bundle.sh "build/release/leantube-linux-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}.tar.zst"
+
+check-packaging:
+	shellcheck packaging/linux/*.sh scripts/build-linux.sh
+	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/leantube-bin/PKGBUILD.in packaging/aur/leantube-git/PKGBUILD
+	desktop-file-validate app/linux/leantube.desktop
 
 # Check native YouTube and SponsorBlock HTTPS on the B9 without opening an app.
 test-tv-http:
