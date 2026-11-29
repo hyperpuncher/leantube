@@ -10,7 +10,7 @@ depends=('curl' 'glibc' 'hicolor-icon-theme' 'mpv' 'openssl'
 	'sdl3' 'sdl3_image' 'sdl3_ttf' 'zlib')
 provides=("leantube=$pkgver")
 conflicts=('leantube')
-makedepends=('git' 'just' 'odin>=dev_2026_10')
+makedepends=('ccache' 'git' 'just' 'odin>=dev_2026_10')
 options=('!debug')
 source=("leantube::git+$url.git#branch=main")
 sha256sums=('SKIP')
@@ -27,7 +27,7 @@ pkgver() {
 
 build() {
 	cd "$srcdir/leantube" || return 1
-	just build-linux
+	just build linux release
 }
 
 package() {

@@ -22,12 +22,18 @@ package is not updated.
 run `just setup` to build the pinned SDK dependencies and the ARM32 soft-float
 Odin compiler. all build and package tasks below run without TV access.
 
-| task                               | result                              |
-| ---------------------------------- | ----------------------------------- |
-| `just build`                       | development app in `build/app/`     |
-| `just build-release`               | optimized app in `build/app/`       |
-| `just build-package`               | IPK in `build/release/<version>/`   |
-| `just release patch\|minor\|major` | checked, committed, and tagged bump |
+| task                               | result                                  |
+| ---------------------------------- | --------------------------------------- |
+| `just build webos`                 | dev IPK in `build/webos/dev/`           |
+| `just build webos release`         | optimized IPK in `build/webos/release/` |
+| `just build-package`               | IPK in `build/release/<version>/`       |
+| `just release patch\|minor\|major` | checked, committed, and tagged bump     |
+
+install an existing IPK with `just install webos` (dev) or `just install webos release`.
+
+for the odroid, run `just build arm64 && just install odroid`. add `release`
+as the second argument to both recipes to use the optimized build instead.
+`just build` alone builds for the local Linux host.
 
 [`app/appinfo.json`](app/appinfo.json) supplies the app id, version, and package
 metadata. `just release` runs the checks and tests, bumps the version, commits,
@@ -48,7 +54,7 @@ space reservation. it is separate from the **64 MiB decoded texture cache in RAM
 the disk cache removes the oldest-saved images when it needs space. cache hits
 do not update their age. failed cache writes do not prevent image display.
 
-use `IMAGE_CACHE_MIB=128 just build-release` to override the disk limit. the
+use `IMAGE_CACHE_MIB=128 just build webos release` to override the disk limit. the
 same override works with `just build-package`. accepted values are
 0 through 256. zero disables new disk image writes. startup trimming removes
 cached `.image` files only, not account data.

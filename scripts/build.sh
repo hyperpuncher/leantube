@@ -9,7 +9,8 @@ case "$mode" in
 	bench) odin_flags=(-o:speed -define:PLAYBACK_BENCH=true) ;;
 	*) printf 'usage: %s [dev|release|bench]\n' "$0" >&2; exit 2 ;;
 esac
-stage=build/app
+stage=build/webos/$mode/app
+work=build/webos/$mode/obj
 if [[ -n ${IMAGE_CACHE_MIB:-} ]]; then
 	if [[ ! $IMAGE_CACHE_MIB =~ ^(0|[1-9][0-9]{0,2})$ ]] || ((IMAGE_CACHE_MIB > 256)); then
 		printf 'IMAGE_CACHE_MIB must be an integer from 0 through 256\n' >&2
@@ -34,16 +35,16 @@ for required in "$WEBOS_ODIN" "$cc" "$pkg" "$WEBOS_SDK/bin/wayland-scanner" "$sy
 done
 # Recreate package staging, but keep local credentials, requests, and captures.
 if [[ -d $stage ]]; then trash -- "$stage"; fi
-mkdir -p build/obj "$stage"
+mkdir -p "$work" "$stage"
 "$WEBOS_ODIN" build src -target:linux_arm32 -microarch:cortex-a9 \
-	-build-mode:obj -use-single-module -out:build/obj/leantube.o "${odin_flags[@]}" \
+	-build-mode:obj -use-single-module -out:"$work/leantube.o" "${odin_flags[@]}" \
 	-define:APP_ID="$app_id" -define:APP_VERSION="$app_version"
 scanner="$WEBOS_SDK/bin/wayland-scanner"
 for entry in text:vendor/webos-text/text.xml webos-foreign:vendor/webos-foreign/webos-foreign.xml; do
 	base=${entry%%:*}
 	protocol=${entry#*:}
-	header="build/obj/$base-client-protocol.h"
-	source="build/obj/$base-protocol.c"
+	header="$work/$base-client-protocol.h"
+	source="$work/$base-protocol.c"
 	for generated in "$header" "$source"; do
 		if [[ ! -f "$generated" || "$protocol" -nt "$generated" || "$scanner" -nt "$generated" ]]; then
 			"$scanner" client-header "$protocol" "$header"
@@ -58,12 +59,12 @@ read -r -a libs <<< "$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
 # Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
 objects=()
 for source in src/native/bridge.c src/native/clay.c src/native/webos-shell-protocol.c \
-	src/native/foreign.c build/obj/text-protocol.c build/obj/webos-foreign-protocol.c \
+	src/native/foreign.c "$work/text-protocol.c" "$work/webos-foreign-protocol.c" \
 	vendor/qrcodegen/qrcodegen.c; do
 	name=${source##*/}
-	object="build/obj/${name%.c}.o"
+	object="$work/${name%.c}.o"
 	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" \
-		-Isrc/native -Ibuild/obj -Ivendor/clay -Ivendor/qrcodegen -o "$object"
+		-Isrc/native -I"$work" -Ivendor/clay -Ivendor/qrcodegen -o "$object"
 	objects+=("$object")
 done
 prefix="$WEBOS_PLATFORM/reader-ffmpeg"
@@ -76,16 +77,16 @@ cxx="$WEBOS_SDK/bin/arm-webos-linux-gnueabi-g++"
 for abi in 0 1; do
 	ccache "$cxx" -c -fPIC -std=c++11 -O2 "${cpu[@]}" -D_GLIBCXX_USE_CXX11_ABI="$abi" \
 		-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/string_abi.cpp \
-		-o "build/obj/starfish-string-$abi.o"
+		-o "$work/starfish-string-$abi.o"
 done
 ccache "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 	-I"$sysroot/usr/include/starfish-media-pipeline" vendor/starfish/StarfishMediaAPIs_C.cpp \
-	build/obj/starfish-string-0.o build/obj/starfish-string-1.o \
-	-lplayerAPIs -ldl -Wl,-soname,libplayerAPIs_C.so -o build/obj/libplayerAPIs_C.so
-reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -Lbuild/obj -lplayerAPIs_C)
+	"$work/starfish-string-0.o" "$work/starfish-string-1.o" \
+	-lplayerAPIs -ldl -Wl,-soname,libplayerAPIs_C.so -o "$work/libplayerAPIs_C.so"
+reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplayerAPIs_C)
 # The ELF loader expands $ORIGIN on the TV, not this shell.
 # shellcheck disable=SC2016
-"$cc" build/obj/leantube.o "${objects[@]}" "${cpu[@]}" "${reader_libraries[@]}" \
+"$cc" "$work/leantube.o" "${objects[@]}" "${cpu[@]}" "${reader_libraries[@]}" \
 	-L"$WEBOS_PLATFORM/runtime" -Wl,-rpath-link,"$sysroot/usr/lib" \
 	-l:libSDL3.so.0 -l:libSDL3_ttf.so.0 -l:libSDL3_image.so.0 \
 	"${libs[@]}" -Wl,--allow-shlib-undefined \
@@ -95,7 +96,7 @@ cp -a app/. "$stage/"
 mkdir -p "$stage/lib"
 cp -a "$WEBOS_PLATFORM/runtime/." "$stage/lib/"
 cp -a "$WEBOS_PLATFORM/licenses/." "$stage/licenses/"
-cp build/obj/libplayerAPIs_C.so "$stage/lib/"
+cp "$work/libplayerAPIs_C.so" "$stage/lib/"
 # Both string ABIs need the SDK's dual-ABI runtime on old firmware. This is
 # app-private and also provides the legacy ABI required by firmware libraries.
 cp -L "$("$cxx" -print-file-name=libstdc++.so.6)" "$stage/lib/libstdc++.so.6"

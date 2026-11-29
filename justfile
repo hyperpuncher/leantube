@@ -62,23 +62,26 @@ screenshots: host-qr
 dev *args: host-qr
 	@bun scripts/ui.ts --dev {{args}}
 
-# Build the native Linux release binary (used by PKGBUILD).
-build-linux: host-qr
-	bash scripts/build-linux.sh
+# Build an artifact without accessing a device.
+build platform="linux" profile="dev":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	case {{quote(profile)}} in dev|release) ;; *) echo 'expected dev or release' >&2; exit 2 ;; esac
+	case {{quote(platform)}} in
+		linux) bash scripts/build-linux.sh '' {{quote(profile)}} ;;
+		amd64|arm64) bash scripts/build-linux.sh {{quote(platform)}} {{quote(profile)}} ;;
+		webos)
+			bash scripts/build.sh {{quote(profile)}}
+			ares-package build/webos/{{profile}}/app -o build/webos/{{profile}}
+			;;
+		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
+	esac
 
-# Build a self-contained Linux x86_64 binary.
-build-linux-amd64: host-qr
-	bash scripts/build-linux.sh amd64
-
-# Build a self-contained Linux arm64 binary (defaults to ~/.cache/arm64-sysroot when cross-compiling).
-build-linux-arm64:
-	bash scripts/build-linux.sh arm64
-
-bundle: build-linux
+bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh "build/release/leantube-linux-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}.tar.zst"
 
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/build-linux.sh
+	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh scripts/install-webos.sh
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/leantube-bin/PKGBUILD.in packaging/aur/leantube-git/PKGBUILD
 	desktop-file-validate app/linux/leantube.desktop
 
@@ -118,7 +121,7 @@ bench-build:
 
 # Install benchmark code, not media fixtures or request files.
 bench-install: bench-build
-	ares-package build/app -o build
+	ares-package build/webos/bench/app -o build
 	ares-install build/{{app_id}}_{{app_version}}_arm.ipk
 
 # Serve a remux-only fixture from this computer, not from TV storage.
@@ -144,23 +147,15 @@ bench-transport player_json output mode="curl-h3" mib="64" byte_offset="0":
 bench-transport-host player_json output mode="curl-h3" mib="64" byte_offset="0": bench-host
 	bun tests/playback/reader.ts --host --transport {{quote(player_json)}} {{quote(output)}} {{quote(mode)}} {{quote(mib)}} {{quote(byte_offset)}}
 
-# Build the webOS ARM32 app for development, with debug information and no optimization.
-build:
-	bash scripts/build.sh dev
-
-# Build the optimized webOS ARM32 app for release.
-build-release:
-	bash scripts/build.sh release
-
 # Run the headless ABI/layout regression on the TV, without opening an app.
 test-tv-layout:
 	bash scripts/test-tv-layout.sh
 
 # Build the release IPK in build/release/<version>/ without TV access.
-build-package: build-release
+build-package: (build "webos" "release")
 	if [[ -d build/release/{{app_version}} ]]; then trash -- build/release/{{app_version}}; fi
 	mkdir -p build/release/{{app_version}}
-	ares-package build/app -o build/release/{{app_version}}
+	cp build/webos/release/{{app_id}}_{{app_version}}_arm.ipk build/release/{{app_version}}/
 
 # Bump the version, then commit and tag it. Pushing the tag publishes it.
 release part:
@@ -183,7 +178,8 @@ test-sponsorblock:
 	odin run tests/sponsorblock -out:build/sponsorblock-check
 
 # Fast code-only deployment. Use install after asset or library changes.
-deploy: build
+deploy-webos:
+	bash scripts/build.sh dev
 	bash scripts/deploy.sh
 
 # Open the normal app directly. Positions are seconds.
@@ -203,8 +199,16 @@ resume:
 state:
 	ares-shell -r 'cat /tmp/leantube-state.json' | jq .
 
-install: build-package
-	ares-install build/release/{{app_version}}/{{app_id}}_{{app_version}}_arm.ipk
+# Install an existing artifact without rebuilding or launching it.
+install platform profile="dev" device="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	case {{quote(profile)}} in dev|release) ;; *) echo 'expected dev or release' >&2; exit 2 ;; esac
+	case {{quote(platform)}} in
+		odroid) bash scripts/install-odroid.sh {{quote(profile)}} {{quote(device)}} ;;
+		webos) bash scripts/install-webos.sh {{quote(profile)}} {{quote(device)}} ;;
+		*) echo 'expected odroid or webos' >&2; exit 2 ;;
+	esac
 
 run:
 	ares-launch {{app_id}}

@@ -21,9 +21,9 @@ const packages = [];
 		version: packageVersion,
 		type,
 		title,
-	} = await Bun.file("build/app/appinfo.json").json();
+	} = await Bun.file("build/webos/release/app/appinfo.json").json();
 	if (packageVersion !== version)
-		throw new Error("release version mismatch: build/app");
+		throw new Error("release version mismatch: build/webos/release/app");
 	const filename = `${id}_${version}_arm.ipk`;
 	const asset = assets.find((asset) => asset.name === filename);
 	if (!asset?.digest?.startsWith("sha256:"))

@@ -3,7 +3,7 @@ set -eu
 out=${1:?output .tar.zst path required}
 arch=amd64
 if [ "$(uname -m)" = "aarch64" ]; then arch=arm64; fi
-bin=${2:-build/leantube-linux-$arch}
+bin=build/linux-$arch/release/leantube
 mkdir -p "$(dirname "$out")"
 tar --zstd -cf "$out" \
 	"$bin" \

@@ -51,7 +51,7 @@ jobs:
                   name: leantube-arm32
                   path: |
                       build/release/
-                      build/app/appinfo.json
+                      build/webos/release/app/appinfo.json
                   if-no-files-found: error
 
     release:
