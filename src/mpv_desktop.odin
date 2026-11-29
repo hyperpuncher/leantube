@@ -417,12 +417,6 @@ play_mpv_stream :: proc(
 	url_cstr := strings.clone_to_cstring(stream.url)
 	defer delete(url_cstr)
 
-	audio_cstr: cstring
-	if stream.audio_url != "" {
-		audio_cstr = strings.clone_to_cstring(stream.audio_url)
-	}
-	defer if audio_cstr != nil {delete(audio_cstr)}
-
 	ua_cstr: cstring
 	if stream.client == "android" {
 		ua_cstr = yt.ANDROID_AGENT
@@ -466,8 +460,15 @@ play_mpv_stream :: proc(
 	if ua_cstr != nil {
 		_ = mpv_set_option_string(mpv, "user-agent", ua_cstr)
 	}
-	if audio_cstr != nil {
-		_ = mpv_set_option_string(mpv, "audio-file", audio_cstr)
+	if stream.audio_url != "" {
+		// libmpv takes the path list, not the CLI-only audio-file alias.
+		audio_path, allocated := strings.replace_all(stream.audio_url, ":", "\\:")
+		defer if allocated {delete(audio_path)}
+		audio_cstr := strings.clone_to_cstring(audio_path)
+		defer delete(audio_cstr)
+		if err := mpv_set_option_string(mpv, "audio-files", audio_cstr); err < 0 {
+			return final_ms, false, "Cannot attach the separate audio stream"
+		}
 	}
 
 	if kms {
