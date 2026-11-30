@@ -4,6 +4,8 @@ export PATH := "node_modules/.bin:" + env_var("PATH")
 
 app_id := `jq -r .id app/appinfo.json`
 app_version := `jq -r .version app/appinfo.json`
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
+project_packages := "http,main,model,playback,sponsorblock,youtube"
 
 # Show the available project tasks. No TV command runs by default.
 default:
@@ -11,10 +13,10 @@ default:
 
 # Type-check the local preview, UI tests, TV entry points, and shared code.
 check: host-qr
-	odin check src -vet
-	odin check src -vet -define:UI_TEST=true
-	odin check src/playback -no-entry-point -vet
-	odin check src -vet -target:linux_arm32
+	odin check src {{vet_flags}} -vet-packages={{project_packages}}
+	odin check src {{vet_flags}} -vet-packages={{project_packages}} -define:UI_TEST=true
+	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages={{project_packages}}
+	odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm32
 	shopt -s globstar; shellcheck -x scripts/**/*.sh tests/**/*.sh
 	bun check
 
@@ -24,7 +26,7 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 test-unit: host-qr
-	odin test src -all-packages -vet -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	odin test src -all-packages {{vet_flags}} -vet-packages={{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Check TLS safety and request recovery against a real local HTTPS server.
 test-http:
@@ -92,6 +94,7 @@ test-tv-http:
 fmt:
 	odinfmt src -w
 	odinfmt tests -w
+	shfmt -w scripts packaging tests
 	clang-format -i src/native/bridge.c src/native/clay.c src/native/foreign.c tests/native/fixture.c
 	bun fmt
 
