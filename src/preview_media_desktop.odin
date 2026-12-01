@@ -38,7 +38,7 @@ player_seek :: proc(ms: f64) -> bool {
 
 load_video :: proc(
 	stream: yt.Stream,
-	_: ^sdl.Renderer,
+	renderer: ^sdl.Renderer,
 	position_ms: f64 = 0,
 	start_paused: bool = false,
 ) {
@@ -47,7 +47,7 @@ load_video :: proc(
 			resolving = false
 			video_id :=
 				selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
-			final_ms, finished, err_msg := play_mpv_stream(stream, position_ms)
+			final_ms, finished, err_msg := play_mpv_stream(renderer, stream, position_ms)
 			if signed_in && video_id != "" && err_msg == "" && final_ms >= 0 {
 				dur_ms := duration_ms > 0 ? duration_ms : stream.duration_ms
 				if dur_ms > 0 {

@@ -12,6 +12,7 @@ import curl "vendor:curl"
 // YouTube throttles unbounded HTTP GETs on adaptive formats after ~10 MiB.
 // Feed libmpv bounded 2 MiB byte ranges over curl (HTTP/3 with TCP fallback)
 // so desktop and Odroid playback match webOS transport reliability.
+MPV_INITIAL_CHUNK :: 256 * 1024
 MPV_RANGE_CHUNK :: 2 * 1024 * 1024
 MPV_RANGE_TIMEOUT_MS :: 15000
 
@@ -144,8 +145,8 @@ mpv_range_configure :: proc(s: ^MPV_Range_Stream) -> curl.code {
 }
 
 @(private = "file")
-mpv_range_fetch :: proc(s: ^MPV_Range_Stream, at: i64) -> bool {
-	end := at + MPV_RANGE_CHUNK - 1
+mpv_range_fetch :: proc(s: ^MPV_Range_Stream, at: i64, chunk: i64 = MPV_RANGE_CHUNK) -> bool {
+	end := at + chunk - 1
 	if s.total >= 0 {end = min(end, s.total - 1)}
 	if end < at {clear(&s.bytes); s.base = at; return true}
 
@@ -269,8 +270,8 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 	s.bytes = make([dynamic]u8, 0, MPV_RANGE_CHUNK)
 	s.total = -1
 	s.http3 = true
-	// Fetch the first range immediately so size_fn reports total length for MP4 moov atoms.
-	if !mpv_range_fetch(s, 0) {
+	// Fetch a small initial range so size_fn reports total length without delaying resumes.
+	if !mpv_range_fetch(s, 0, MPV_INITIAL_CHUNK) {
 		mpv_stream_close(s)
 		return MPV_ERROR_LOADING_FAILED
 	}

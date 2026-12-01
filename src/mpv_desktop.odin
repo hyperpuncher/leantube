@@ -426,6 +426,7 @@ push_leantube_osd :: proc(
 }
 
 play_mpv_stream :: proc(
+	ui_renderer: ^sdl.Renderer,
 	stream: yt.Stream,
 	start_ms: f64,
 ) -> (
@@ -552,7 +553,7 @@ play_mpv_stream :: proc(
 	}
 
 	browsing = false
-	loaded = true
+	loaded = false
 	paused = false
 	rate = 1
 	stream_width = stream.width
@@ -562,7 +563,9 @@ play_mpv_stream :: proc(
 		position_ms    = start_pos_ms,
 		seek_target_ms = -1,
 	}
-	ov, ov_ok := overlay_begin(disp_w, disp_h, disp_scale)
+	// Defer overlay_begin until mpv presents video so the SDL spinner keeps animating.
+	ov: Overlay_State
+	ov_ok := false
 	defer if ov_ok {overlay_end(&ov)}
 
 	mpv_cmd(mpv, "loadfile", "leantube://video")
@@ -624,10 +627,21 @@ play_mpv_stream :: proc(
 			// Keep Wayland xdg_wm_base pings answered while mpv owns the loop.
 			sdl_ev: sdl.Event
 			for sdl.PollEvent(&sdl_ev) {
-				if sdl_ev.type == .QUIT {
+				#partial switch sdl_ev.type {
+				case .QUIT:
 					running = false
 					mpv_cmd(mpv, "stop")
+				case .KEY_DOWN:
+					if !loaded {
+						code := input_key(sdl_ev.key.raw, sdl_ev.key.key)
+						if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {
+							mpv_cmd(mpv, "stop")
+						}
+					}
 				}
+			}
+			if !loaded && ui_renderer != nil {
+				_ = render(ui_renderer)
 			}
 		}
 		if kms {
@@ -667,7 +681,8 @@ play_mpv_stream :: proc(
 			}
 		}
 
-		for ev := mpv_wait_event(mpv, kms ? 0.02 : 0.1);
+		wait_s := kms ? 0.02 : (!loaded ? 0.016 : 0.1)
+		for ev := mpv_wait_event(mpv, wait_s);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
 			now = sdl.GetTicks()
@@ -683,7 +698,9 @@ play_mpv_stream :: proc(
 								if pos_s >= 0 {
 									final_ms = pos_s * 1000.0
 									timeline.position_ms = final_ms
-									if cache_end_ms > 0 &&
+									if !seek_pending.active &&
+									   timeline.seek_target_ms < 0 &&
+									   cache_end_ms > 0 &&
 									   model.set_buffered_range(
 										   &timeline,
 										   final_ms,
@@ -726,7 +743,9 @@ play_mpv_stream :: proc(
 						case 4:
 							if prop.format == .DOUBLE {
 								cache_s := (cast(^f64)prop.data)^
-								if cache_s >= 0 {
+								if cache_s >= 0 &&
+								   !seek_pending.active &&
+								   timeline.seek_target_ms < 0 {
 									cache_end_ms = cache_s * 1000.0
 									if model.set_buffered_range(
 										   &timeline,
@@ -794,9 +813,14 @@ play_mpv_stream :: proc(
 					}
 				}
 			case .PLAYBACK_RESTART:
+				if !loaded {
+					loaded = true
+					ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
+				}
 				if timeline.seek_target_ms >= 0 {
 					model.seek_done(&timeline)
 					final_ms = timeline.position_ms
+					cache_end_ms = 0
 					if osd_visible {osd_dirty = true}
 				}
 			case .FILE_LOADED:
@@ -820,6 +844,7 @@ play_mpv_stream :: proc(
 			continue
 		}
 		apply_pending_seek(now)
+		if timeline.seek_target_ms >= 0 {cache_end_ms = 0}
 		if ov_ok {
 			if player_channel_avatar == nil && now >= next_avatar_sync_at {
 				next_avatar_sync_at = now + 500
