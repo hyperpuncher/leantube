@@ -111,15 +111,22 @@ stop_playback :: proc() {
 	dirty = true
 }
 
+@(private = "file")
+window_hidden :: proc(window: ^sdl.Window) -> bool {
+	return window != nil && sdl.GetWindowFlags(window) & {.HIDDEN, .MINIMIZED, .OCCLUDED} != {}
+}
+
 run_dev :: proc(renderer: ^sdl.Renderer) {
 
 	assert(render(renderer), string(sdl.GetError()))
 	dirty = false
 	started := sdl.GetTicks()
+	window := sdl.GetRenderWindow(renderer)
 	for running {
+		hidden := window_hidden(window)
 		wheel: f32
 		event: sdl.Event
-		wait_ms := next_event_timeout_ms(sdl.GetTicks(), DEV_SMOKE ? 100 : -1)
+		wait_ms := next_event_timeout_ms(sdl.GetTicks(), DEV_SMOKE ? 100 : -1, hidden)
 		if sdl.WaitEventTimeout(&event, wait_ms) {
 			for {
 				#partial switch event.type {
@@ -145,7 +152,8 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 			timeline.position_ms = timeline.seek_target_ms
 			model.seek_done(&timeline)
 		}
-		if dirty || loading_active() {
+		hidden = window_hidden(window)
+		if !hidden && (dirty || loading_active()) {
 			assert(render(renderer, wheel), string(sdl.GetError()))
 			dirty = false
 		}

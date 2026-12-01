@@ -11,9 +11,9 @@ clamp_deadline :: proc(timeout: ^i32, now, deadline: u64) {
 }
 
 // Compute the exact wait until the next UI deadline or animation frame.
-next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1) -> i32 {
-	if dirty || return_to_grid || chan.len(network_results) > 0 {return 0}
-	if loading_active() {return 16}
+next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = false) -> i32 {
+	if (!hidden && dirty) || return_to_grid || chan.len(network_results) > 0 {return 0}
+	if !hidden && loading_active() {return 16}
 	timeout := idle_cap_ms
 	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
 	if card_action_done_until != 0 {clamp_deadline(&timeout, now, card_action_done_until)}
