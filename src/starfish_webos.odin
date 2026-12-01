@@ -132,7 +132,7 @@ decoder_open :: proc(
 	api = sf_create(nil)
 	if api == nil {return}
 	status = new(Decoder_Status)
-	status.frame_ns = -1
+	sync.atomic_store_explicit(&status.frame_ns, -1, .Relaxed)
 	id := string(sf_media_id(api))
 	hdr := ""
 	if v.color_transfer == 16 {hdr = ",\"hdrType\":\"HDR10\""}

@@ -4,7 +4,7 @@ export PATH := "node_modules/.bin:" + env_var("PATH")
 
 app_id := `jq -r .id app/appinfo.json`
 app_version := `jq -r .version app/appinfo.json`
-vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs -vet-atomic-access"
 project_packages := "http,main,model,playback,sponsorblock,youtube"
 
 # Show the available project tasks. No TV command runs by default.
