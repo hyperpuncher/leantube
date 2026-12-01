@@ -3,6 +3,7 @@ package youtube
 import "../http"
 import "../model"
 import "core:encoding/json"
+import "core:mem"
 import "core:strings"
 
 add_channel_action :: proc(card: ^model.Video, byline: json.Value) {
@@ -57,9 +58,10 @@ channel_avatar :: proc(client: ^http.Client, id, visitor_data: string) -> string
 	response, error := channel_request(client, id, "", "", "", visitor_data)
 	if error != .None {return ""}
 	defer delete(response.body)
-	value, err := json.parse(string(response.body[:]))
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(string(response.body[:]), &arena)
 	if err != .None {return ""}
-	defer json.destroy_value(value)
 	metadata := field(field(value, "metadata"), "channelMetadataRenderer")
 	return largest_image(field(field(metadata, "avatar"), "thumbnails"))
 }
@@ -142,9 +144,10 @@ parse_channel :: proc(
 	error: Error,
 	visitor: string,
 ) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response, ""}
-	defer json.destroy_value(value)
 	contents := feed_contents(value)
 	if contents == nil {return {}, .Invalid_Response, ""}
 	if token, ok := field(field(value, "responseContext"), "visitorData").(json.String);

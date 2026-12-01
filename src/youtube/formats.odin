@@ -1,6 +1,7 @@
 package youtube
 
 import "core:encoding/json"
+import "core:mem"
 import "core:strings"
 
 Video_Limit :: struct {
@@ -29,9 +30,10 @@ supported_video :: proc(codec: string, width, height, fps: int, limits: []Video_
 
 // Return separate direct sources. Returned strings remain owned by the caller.
 parse_player :: proc(data: string, limits: []Video_Limit = nil) -> (stream: Stream, error: Error) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response}
-	defer json.destroy_value(value)
 	status, _ := field(field(value, "playabilityStatus"), "status").(json.String)
 	if status != "OK" {return {}, .Unavailable}
 	adaptive, _ := field(field(value, "streamingData"), "adaptiveFormats").(json.Array)

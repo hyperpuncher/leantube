@@ -3,6 +3,7 @@ package youtube
 import "../http"
 import "../model"
 import "core:encoding/json"
+import "core:mem"
 import "core:strings"
 
 // Only copy the request fields documented by YouTube.js's endpoint builders.
@@ -263,9 +264,10 @@ perform_card_action :: proc(
 	response, err := api_post(client, route, transmute([]u8)action.payload, .TV)
 	if err != .None {return nil, err}
 	defer delete(response.body)
-	value, parse_error := json.parse(string(response.body[:]))
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, parse_error := parse_json(string(response.body[:]), &arena)
 	if parse_error != .None {return nil, .Invalid_Response}
-	defer json.destroy_value(value)
 	if field(value, "error") != nil {return nil, .Unavailable}
 	status, _ := field(value, "status").(json.String)
 	if status != "" && status != "STATUS_SUCCEEDED" {return nil, .Unavailable}

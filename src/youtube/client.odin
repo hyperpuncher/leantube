@@ -6,6 +6,7 @@ import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
+import "core:mem"
 import "core:net"
 import "core:strconv"
 import "core:strings"
@@ -59,6 +60,11 @@ set_access_token :: proc(token: string) {
 	if token == access_token {return}
 	delete(access_token)
 	access_token = strings.clone(token)
+}
+
+parse_json :: proc(data: string, arena: ^mem.Dynamic_Arena) -> (json.Value, json.Error) {
+	mem.dynamic_arena_init(arena)
+	return json.parse(data, allocator = mem.dynamic_arena_allocator(arena))
 }
 
 field :: proc(value: json.Value, name: string) -> json.Value {
@@ -256,9 +262,10 @@ parse_search :: proc(
 	error: Error,
 	visitor_data: string,
 ) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response, ""}
-	defer json.destroy_value(value)
 	primary := feed_contents(value)
 	if field(value, "continuationContents") == nil && field(value, "contents") != nil {
 		primary = field(field(primary, "twoColumnSearchResultsRenderer"), "primaryContents")
@@ -364,9 +371,10 @@ parse_search_tv :: proc(
 	error: Error,
 	visitor_data: string,
 ) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response, ""}
-	defer json.destroy_value(value)
 	contents := feed_contents(value)
 	if contents == nil ||
 	   (field(value, "continuationContents") == nil &&
@@ -509,9 +517,10 @@ account_info :: proc(client: ^http.Client) -> (name, avatar_url: string) {
 	response, error := api_post(client, "account/accounts_list", transmute([]u8)body, .TV)
 	if error != .None {return}
 	defer delete(response.body)
-	value, parse_error := json.parse(string(response.body[:]))
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, parse_error := parse_json(string(response.body[:]), &arena)
 	if parse_error != .None {return}
-	defer json.destroy_value(value)
 	find_account(value, &name, &avatar_url)
 	return
 }

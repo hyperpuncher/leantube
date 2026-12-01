@@ -5,6 +5,7 @@ import "core:crypto"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
+import "core:mem"
 import "core:net"
 import "core:strconv"
 import "core:strings"
@@ -74,9 +75,10 @@ fetch_signature_timestamp :: proc(client: ^http.Client) -> i64 {
 }
 
 parse_watch_history :: proc(data: string) -> (history: Watch_History, error: Error) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response}
-	defer json.destroy_value(value)
 	tracking := field(value, "playbackTracking")
 	for key, i in ([2]string{"videostatsPlaybackUrl", "videostatsWatchtimeUrl"}) {
 		link, _ := field(field(tracking, key), "baseUrl").(json.String)

@@ -3,6 +3,7 @@ package youtube
 import "../http"
 import "../model"
 import "core:encoding/json"
+import "core:mem"
 import "core:strings"
 
 browse :: proc(
@@ -57,9 +58,10 @@ parse_browse :: proc(
 	error: Error,
 	visitor: string,
 ) {
-	value, err := json.parse(data)
+	arena: mem.Dynamic_Arena
+	defer mem.dynamic_arena_destroy(&arena)
+	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response, ""}
-	defer json.destroy_value(value)
 	contents := feed_contents(value)
 	if contents == nil {return {}, .Invalid_Response, ""}
 	if text, ok := field(field(value, "responseContext"), "visitorData").(json.String); ok {
