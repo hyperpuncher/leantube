@@ -81,9 +81,19 @@ fill_rect :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, color: clay.Color) -
 
 // Render the fade at screen resolution. Subpixel alpha dithering must not
 // be stretched into visible stripes.
+// Renderer-owned assets grouped so secondary renderers swap one struct.
+Render_Assets :: struct {
+	text_engine:     ^ttf.TextEngine,
+	text_cache:      map[Text_Cache_Key]Text_Cache_Entry,
+	text_cache_tick: u64,
+	icons:           [Icon]^sdl.Texture,
+	icon_pixels:     c.int,
+	fade_textures:   [2]^sdl.Texture,
+	fade_heights:    [2]i32,
+}
+render_assets: Render_Assets
+
 PLAYER_FADE_ALPHA :: 216 // 85% opacity in SDL's 8-bit alpha.
-fade_textures: [2]^sdl.Texture
-fade_heights: [2]i32
 overlay_external_fades: bool
 
 bayer_value :: proc(x, y: int) -> u8 {
@@ -99,10 +109,11 @@ bayer_value :: proc(x, y: int) -> u8 {
 // Rebuild only when the layout size changes.
 open_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
 	rows := max(2, i32(math.round(height)))
-	if fade_textures[slot] != nil && fade_heights[slot] == rows {return true}
-	if fade_textures[slot] != nil {
-		sdl.DestroyTexture(fade_textures[slot])
-		fade_textures[slot] = nil
+	if render_assets.fade_textures[slot] != nil &&
+	   render_assets.fade_heights[slot] == rows {return true}
+	if render_assets.fade_textures[slot] != nil {
+		sdl.DestroyTexture(render_assets.fade_textures[slot])
+		render_assets.fade_textures[slot] = nil
 	}
 	// Tile the eight-pixel dither period, never stretch it horizontally.
 	columns :: 8
@@ -129,14 +140,15 @@ open_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
 		sdl.DestroyTexture(texture)
 		return false
 	}
-	fade_textures[slot], fade_heights[slot] = texture, rows
+	render_assets.fade_textures[slot], render_assets.fade_heights[slot] = texture, rows
 	return true
 }
 
 close_fade :: proc() {
-	for &texture in fade_textures {
+	for &texture in render_assets.fade_textures {
 		if texture != nil {sdl.DestroyTexture(texture); texture = nil}
 	}
+	render_assets.fade_heights = {}
 }
 
 // Fade from clear to 85% black. Extend beyond the controls without moving
@@ -146,7 +158,7 @@ player_fade :: proc(renderer: ^sdl.Renderer, id: string, flip: bool, extend: f32
 	if !flip {box.y -= extend}
 	box.height += extend
 	if !open_fade(renderer, int(flip), box.height) {return false}
-	texture := fade_textures[int(flip)]
+	texture := render_assets.fade_textures[int(flip)]
 	rect := sdl.FRect{box.x, box.y, box.width, box.height}
 	return sdl.RenderTextureTiled(renderer, texture, nil, 1, &rect)
 }
@@ -231,14 +243,10 @@ render_commands :: proc(
 	input: clay.ClayArray(clay.RenderCommand),
 ) -> bool {
 	commands := input
-	used_texts: int
-	defer {
-		for value in rendered_text[used_texts:] {ttf.DestroyText(value)}
-		resize(&rendered_text, used_texts)
-	}
-	clips := make([dynamic]sdl.Rect)
-	defer {delete(clips); _ = sdl.SetRenderClipRect(renderer, nil)}
-	append(&clips, sdl.Rect{0, 0, i32(view_width), i32(view_height)})
+	clips: [16]sdl.Rect
+	clip_depth := 1
+	clips[0] = sdl.Rect{0, 0, i32(view_width), i32(view_height)}
+	defer _ = sdl.SetRenderClipRect(renderer, nil)
 	for i in 0 ..< commands.length {
 		command := clay.RenderCommandArray_Get(&commands, i)
 		box := command.boundingBox
@@ -250,7 +258,7 @@ render_commands :: proc(
 			visible: sdl.Rect
 			if !sdl.GetRectIntersection(
 				pixel_bounds(rect),
-				clips[len(clips) - 1],
+				clips[clip_depth - 1],
 				&visible,
 			) {continue}
 		}
@@ -284,7 +292,7 @@ render_commands :: proc(
 				continue
 			}
 			if rect.w <= 0 || rect.h <= 0 {continue}
-			if texture == icons[.Spinner] {
+			if texture == render_assets.icons[.Spinner] {
 				if !sdl.RenderTextureRotated(
 					renderer,
 					texture,
@@ -328,13 +336,7 @@ render_commands :: proc(
 		case .Custom:
 			data := command.renderData.custom
 			if data.customData == &search_editor {
-				if !render_search_text(
-					renderer,
-					rect,
-					used_texts,
-					clips[len(clips) - 1],
-				) {return false}
-				used_texts += 1
+				if !render_search_text(renderer, rect, clips[clip_depth - 1]) {return false}
 				continue
 			}
 			percent := (cast(^f32)data.customData)^
@@ -343,14 +345,14 @@ render_commands :: proc(
 				rect,
 				data.cornerRadius,
 				percent,
-				clips[len(clips) - 1],
+				clips[clip_depth - 1],
 			) {
 				return false
 			}
 		case .Text:
 			text := command.renderData.text
 			if text.stringContents.length == 0 {continue}
-			clip := clips[len(clips) - 1]
+			clip := clips[clip_depth - 1]
 			continued := false
 			if i + 1 < commands.length {
 				next := clay.RenderCommandArray_Get(&commands, i + 1)
@@ -362,34 +364,34 @@ render_commands :: proc(
 			}
 			font := fonts[Text_Style(text.fontId)]
 			available := f32(clip.x + clip.w) - box.x
-			display, owned := fit_text(
-				font,
-				string(text.stringContents.chars[:text.stringContents.length]),
-				c.int(max(0, available)),
-				continued,
-			)
+			raw := string(text.stringContents.chars[:text.stringContents.length])
+			display, owned := raw, false
+			if continued || box.width > available {
+				display, owned = fit_text(font, raw, c.int(max(0, available)), continued)
+			}
 			defer if owned {delete(display)}
 			if display == "" {continue}
 			color := text.textColor
-			value := frame_text(used_texts, font, display)
+			value := frame_text(font, display)
 			if value == nil {return false}
-			used_texts += 1
 			ok :=
 				ttf.SetTextColor(value, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])) &&
 				ttf.DrawRendererText(value, math.round(box.x), math.round(box.y))
 			if !ok {return false}
 		case .ScissorStart:
-			parent := clips[len(clips) - 1]
+			assert(clip_depth < len(clips))
+			parent := clips[clip_depth - 1]
 			next := pixel_bounds(rect)
 			if !command.renderData.clip.horizontal {next.x = parent.x; next.w = parent.w}
 			if !command.renderData.clip.vertical {next.y = parent.y; next.h = parent.h}
 			clipped: sdl.Rect
 			if !sdl.GetRectIntersection(parent, next, &clipped) {clipped = {}}
-			append(&clips, clipped)
+			clips[clip_depth] = clipped
+			clip_depth += 1
 			if !sdl.SetRenderClipRect(renderer, &clipped) {return false}
 		case .ScissorEnd:
-			resize(&clips, len(clips) - 1)
-			if !sdl.SetRenderClipRect(renderer, &clips[len(clips) - 1]) {return false}
+			clip_depth -= 1
+			if !sdl.SetRenderClipRect(renderer, &clips[clip_depth - 1]) {return false}
 		}
 	}
 	return sdl.RenderPresent(renderer)

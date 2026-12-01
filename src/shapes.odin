@@ -96,7 +96,12 @@ rounded_shape_sw :: proc(
 			r := clamp(raw_r, 0, max_r)
 			qx := abs(dx) - (hx - r)
 			qy := abs(dy) - (hy - r)
-			d := math.hypot(max(qx, f32(0)), max(qy, f32(0))) + min(max(qx, qy), f32(0)) - r
+			d: f32
+			if qx > 0 && qy > 0 {
+				d = math.sqrt(qx * qx + qy * qy) - r
+			} else {
+				d = max(qx, qy) - r
+			}
 			cov := clamp(0.5 - d * inv_edge, 0, 1)
 			if cov <= 0 {continue}
 			sa := base_a * cov
@@ -149,6 +154,30 @@ rounded_shape_sw :: proc(
 	return true
 }
 
+@(private = "file")
+ROUNDED_SEGMENTS :: 12
+@(private = "file")
+ROUNDED_POINTS :: 4 * (ROUNDED_SEGMENTS + 1)
+@(private = "file")
+rounded_normals: [ROUNDED_POINTS][2]f32
+@(private = "file")
+rounded_indices: [ROUNDED_POINTS * 9]i32
+
+@(init, private = "file")
+init_rounded_tables :: proc "contextless" () {
+	for corner in 0 ..< 4 {
+		for step in 0 ..= ROUNDED_SEGMENTS {
+			angle := (f32(corner + 2) + f32(step) / ROUNDED_SEGMENTS) * math.PI / 2
+			index := corner * (ROUNDED_SEGMENTS + 1) + step
+			rounded_normals[index] = {math.cos(angle), math.sin(angle)}
+			a, b := i32(index + 1), i32((index + 1) % ROUNDED_POINTS + 1)
+			oa, ob := a + ROUNDED_POINTS, b + ROUNDED_POINTS
+			triangles := [9]i32{0, a, b, a, oa, ob, a, ob, b}
+			copy(rounded_indices[index * 9:][:9], triangles[:])
+		}
+	}
+}
+
 rounded_shape :: proc(
 	renderer: ^sdl.Renderer,
 	rect: sdl.FRect,
@@ -162,10 +191,7 @@ rounded_shape :: proc(
 	if overlay_surface != nil && texture == nil {
 		return rounded_shape_sw(renderer, overlay_surface, rect, corners, color, edge_width)
 	}
-	SEGMENTS :: 12
-	POINTS :: 4 * (SEGMENTS + 1)
-	vertices: [POINTS * 2 + 1]sdl.Vertex
-	indices: [POINTS * 9]i32
+	vertices: [ROUNDED_POINTS * 2 + 1]sdl.Vertex
 	tint := sdl.FColor{color[0] / 255, color[1] / 255, color[2] / 255, color[3] / 255}
 	clear := tint
 	clear.a = 0
@@ -179,14 +205,13 @@ rounded_shape :: proc(
 		radius := clamp(raw_radius, 0, min(rect.w, rect.h) / 2)
 		cx := corner == 0 || corner == 3 ? rect.x + radius : rect.x + rect.w - radius
 		cy := corner < 2 ? rect.y + radius : rect.y + rect.h - radius
-		for step in 0 ..= SEGMENTS {
-			angle := (f32(corner + 2) + f32(step) / SEGMENTS) * math.PI / 2
-			dx, dy := math.cos(angle), math.sin(angle)
-			index := corner * (SEGMENTS + 1) + step
+		for step in 0 ..= ROUNDED_SEGMENTS {
+			index := corner * (ROUNDED_SEGMENTS + 1) + step
+			normal := rounded_normals[index]
 			for edge in 0 ..< 2 {
 				r := max(0, radius + (edge == 0 ? -0.5 : 0.5) * edge_width)
-				x, y := cx + dx * r, cy + dy * r
-				vertices[1 + index + edge * POINTS] = {
+				x, y := cx + normal[0] * r, cy + normal[1] * r
+				vertices[1 + index + edge * ROUNDED_POINTS] = {
 					{x, y},
 					edge == 0 ? tint : clear,
 					{
@@ -195,10 +220,6 @@ rounded_shape :: proc(
 					},
 				}
 			}
-			a, b := i32(index + 1), i32((index + 1) % POINTS + 1)
-			oa, ob := a + POINTS, b + POINTS
-			triangles := [9]i32{0, a, b, a, oa, ob, a, ob, b}
-			copy(indices[index * 9:][:9], triangles[:])
 		}
 	}
 	return sdl.RenderGeometry(
@@ -206,7 +227,7 @@ rounded_shape :: proc(
 		texture,
 		raw_data(vertices[:]),
 		len(vertices),
-		raw_data(indices[:]),
-		len(indices),
+		raw_data(rounded_indices[:]),
+		len(rounded_indices),
 	)
 }

@@ -1,27 +1,19 @@
 #+build linux:default amd64, linux:default arm64
 package main
 
-import "core:c"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
 Overlay_State :: struct {
-	surface:           ^sdl.Surface,
-	renderer:          ^sdl.Renderer,
-	saved_engine:      ^ttf.TextEngine,
-	saved_text:        [dynamic]^ttf.Text,
-	saved_icons:       [Icon]^sdl.Texture,
-	saved_icon_pixels: c.int,
-	saved_fades:       [2]^sdl.Texture,
-	saved_fade_h:      [2]i32,
-	saved_avatar:      ^sdl.Texture,
-	saved_w:           f32,
-	saved_h:           f32,
-	saved_scale:       f32,
-	fade_top:          [dynamic]u8,
-	fade_bot:          [dynamic]u8,
-	static_pushed:     bool,
-	toast_pushed:      bool,
+	surface:       ^sdl.Surface,
+	renderer:      ^sdl.Renderer,
+	saved_assets:  Render_Assets,
+	saved_avatar:  ^sdl.Texture,
+	saved_scale:   f32,
+	fade_top:      [dynamic]u8,
+	fade_bot:      [dynamic]u8,
+	static_pushed: bool,
+	toast_pushed:  bool,
 }
 
 overlay_sync_avatar :: proc(ov: ^Overlay_State) -> bool {
@@ -54,29 +46,19 @@ overlay_begin :: proc(w, h: i32, scale: f32) -> (ov: Overlay_State, ok: bool) {
 	}
 	_ = sdl.SetRenderDrawBlendMode(ov.renderer, sdl.BLENDMODE_BLEND)
 
-	ov.saved_engine = text_engine
-	ov.saved_text = rendered_text
-	ov.saved_icons = icons
-	ov.saved_icon_pixels = icon_pixels
-	ov.saved_fades = fade_textures
-	ov.saved_fade_h = fade_heights
+	ov.saved_assets = render_assets
 	ov.saved_avatar = player_channel_avatar
-	ov.saved_w = view_width
-	ov.saved_h = view_height
 	ov.saved_scale = ui_scale
 
-	text_engine = ttf.CreateRendererTextEngine(ov.renderer)
-	if text_engine == nil {
-		text_engine = ov.saved_engine
+	engine := ttf.CreateRendererTextEngine(ov.renderer)
+	if engine == nil {
 		sdl.DestroyRenderer(ov.renderer)
 		sdl.DestroySurface(ov.surface)
 		return {}, false
 	}
-	rendered_text = nil
-	icons = {}
-	icon_pixels = 0
-	fade_textures = {}
-	fade_heights = {}
+	render_assets = {
+		text_engine = engine,
+	}
 	player_channel_avatar = nil
 	overlay_external_fades = true
 	overlay_surface = ov.surface
@@ -89,8 +71,7 @@ overlay_end :: proc(ov: ^Overlay_State) {
 	if ov.renderer == nil {return}
 	overlay_external_fades = false
 	overlay_surface = nil
-	for slot in rendered_text {ttf.DestroyText(slot)}
-	delete(rendered_text)
+	clear_text_cache()
 	delete(ov.fade_top)
 	delete(ov.fade_bot)
 	close_icons()
@@ -99,14 +80,11 @@ overlay_end :: proc(ov: ^Overlay_State) {
 		sdl.DestroyTexture(player_channel_avatar)
 		player_channel_avatar = nil
 	}
-	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine)}
+	if render_assets.text_engine != nil {
+		ttf.DestroyRendererTextEngine(render_assets.text_engine)
+	}
 
-	text_engine = ov.saved_engine
-	rendered_text = ov.saved_text
-	icons = ov.saved_icons
-	icon_pixels = ov.saved_icon_pixels
-	fade_textures = ov.saved_fades
-	fade_heights = ov.saved_fade_h
+	render_assets = ov.saved_assets
 	player_channel_avatar = ov.saved_avatar
 	view_width, view_height, ui_scale = 0, 0, ov.saved_scale
 

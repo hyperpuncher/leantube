@@ -42,8 +42,7 @@ ICON_DATA :: [Icon][]u8 {
 	.Spinner           = #load("../app/icons/loader-circle.svg"),
 	.Hide              = #load("../app/icons/eye-off.svg"),
 }
-icons: [Icon]^sdl.Texture
-icon_pixels: c.int
+
 
 // SDL textures scale linearly by default. Opaque covers still need blending
 // for the rounded edge coverage.
@@ -64,7 +63,7 @@ load_texture :: proc(renderer: ^sdl.Renderer, path: cstring) -> ^sdl.Texture {
 
 open_icons :: proc(renderer: ^sdl.Renderer) -> bool {
 	pixels := c.int(math.ceil(scaled(48)))
-	if icon_pixels == pixels {return true}
+	if render_assets.icon_pixels == pixels {return true}
 	close_icons()
 	for data, i in ICON_DATA {
 		stream := sdl.IOFromConstMem(raw_data(data), len(data))
@@ -72,18 +71,18 @@ open_icons :: proc(renderer: ^sdl.Renderer) -> bool {
 		surface := img.LoadSizedSVG_IO(stream, pixels, pixels)
 		_ = sdl.CloseIO(stream)
 		if surface == nil {return false}
-		icons[i] = sdl.CreateTextureFromSurface(renderer, surface)
+		render_assets.icons[i] = sdl.CreateTextureFromSurface(renderer, surface)
 		sdl.DestroySurface(surface)
-		if icons[i] == nil {return false}
+		if render_assets.icons[i] == nil {return false}
 	}
-	icon_pixels = pixels
+	render_assets.icon_pixels = pixels
 	return true
 }
 
 close_icons :: proc() {
-	for texture in icons {if texture != nil {sdl.DestroyTexture(texture)}}
-	icons = {}
-	icon_pixels = 0
+	for texture in render_assets.icons {if texture != nil {sdl.DestroyTexture(texture)}}
+	render_assets.icons = {}
+	render_assets.icon_pixels = 0
 }
 
 // Float in the center without changing the parent's content layout.
@@ -109,7 +108,7 @@ icon :: proc(id: Icon, size: f32 = 48, tint: ^clay.Color = nil) {
 				height = clay.SizingFixed(scaled(size)),
 			},
 		},
-		image = {imageData = rawptr(icons[id])},
+		image = {imageData = rawptr(render_assets.icons[id])},
 		userData = tint,
 	},
 	) {}

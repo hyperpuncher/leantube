@@ -2,6 +2,7 @@ package main
 
 import "core:c"
 import "core:fmt"
+import "core:hash"
 import "core:math"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -30,21 +31,53 @@ fonts: [Text_Style]^ttf.Font
 digit_ink_shift: [Text_Style]i32
 // Preserve fallback order. Relative paths refer to bundled fonts.
 fallback_fonts: [Text_Style][len(FALLBACK_FONT_PATHS)]^ttf.Font
-text_engine: ^ttf.TextEngine
-// Reuse visible text slots in draw order. SDL owns each slot's string.
-rendered_text: [dynamic]^ttf.Text
+TEXT_CACHE_LIMIT :: 256
 
-frame_text :: proc(index: int, font: ^ttf.Font, display: string) -> ^ttf.Text {
-	if index == len(rendered_text) {
-		value := ttf.CreateText(text_engine, font, raw_data(display), c.size_t(len(display)))
-		if value == nil {return nil}
-		append(&rendered_text, value)
+Text_Cache_Key :: struct {
+	font: ^ttf.Font,
+	hash: u64,
+}
+Text_Cache_Entry :: struct {
+	text: ^ttf.Text,
+	used: u64,
+}
+
+// Reuse shaped text by content so scrolling and focus shifts keep cached glyphs.
+frame_text :: proc(font: ^ttf.Font, display: string) -> ^ttf.Text {
+	key := Text_Cache_Key{font, hash.fnv64a(transmute([]u8)display)}
+	if entry, found := &render_assets.text_cache[key]; found {
+		if string(cstring(entry.text.text)) != display &&
+		   !ttf.SetTextString(entry.text, raw_data(display), c.size_t(len(display))) {return nil}
+		render_assets.text_cache_tick += 1
+		entry.used = render_assets.text_cache_tick
+		return entry.text
 	}
-	value := rendered_text[index]
-	if ttf.GetTextFont(value) != font && !ttf.SetTextFont(value, font) {return nil}
-	if string(cstring(value.text)) != display &&
-	   !ttf.SetTextString(value, raw_data(display), c.size_t(len(display))) {return nil}
+	if len(render_assets.text_cache) >= TEXT_CACHE_LIMIT {
+		oldest: Text_Cache_Key
+		stamp := max(u64)
+		for id, entry in render_assets.text_cache {
+			if entry.used < stamp {oldest, stamp = id, entry.used}
+		}
+		ttf.DestroyText(render_assets.text_cache[oldest].text)
+		delete_key(&render_assets.text_cache, oldest)
+	}
+	value := ttf.CreateText(
+		render_assets.text_engine,
+		font,
+		raw_data(display),
+		c.size_t(len(display)),
+	)
+	if value == nil {return nil}
+	render_assets.text_cache_tick += 1
+	render_assets.text_cache[key] = {value, render_assets.text_cache_tick}
 	return value
+}
+
+clear_text_cache :: proc() {
+	for _, entry in render_assets.text_cache {ttf.DestroyText(entry.text)}
+	delete(render_assets.text_cache)
+	render_assets.text_cache = nil
+	render_assets.text_cache_tick = 0
 }
 
 open_text :: proc(renderer: ^sdl.Renderer) -> bool {
@@ -57,8 +90,8 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	   !sdl.SetNumberProperty(properties, ttf.PROP_RENDERER_TEXT_ENGINE_ATLAS_TEXTURE_SIZE, 128) {
 		return false
 	}
-	text_engine = ttf.CreateRendererTextEngineWithProperties(properties)
-	if text_engine == nil {return false}
+	render_assets.text_engine = ttf.CreateRendererTextEngineWithProperties(properties)
+	if render_assets.text_engine == nil {return false}
 	// Fallbacks are optional. Missing fonts must not prevent startup.
 	GEIST_FONT :: #load("../app/fonts/Geist.ttf")
 	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
@@ -113,6 +146,7 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 resize_text :: proc() -> bool {
+	clear_text_cache()
 	for base, style in BASE_TEXT_SIZES {
 		size := u16(max(1, math.round(f32(base) * ui_scale)))
 		for fallback in fallback_fonts[style] {
@@ -221,9 +255,11 @@ fit_wrapped :: proc(
 }
 
 close_text :: proc() {
-	for value in rendered_text {ttf.DestroyText(value)}
-	delete(rendered_text); rendered_text = nil
-	if text_engine != nil {ttf.DestroyRendererTextEngine(text_engine); text_engine = nil}
+	clear_text_cache()
+	if render_assets.text_engine != nil {
+		ttf.DestroyRendererTextEngine(render_assets.text_engine)
+		render_assets.text_engine = nil
+	}
 	for font in fonts {ttf.CloseFont(font)}
 	for fallbacks in fallback_fonts {for font in fallbacks {if font != nil {ttf.CloseFont(font)}}}
 	fonts, fallback_fonts = {}, {}

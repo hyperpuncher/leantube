@@ -169,7 +169,12 @@ check_text_fitting :: proc() {
 	defer if wrapped_owned {delete(wrapped)}
 	assert(wrapped_lines == 2 && strings.has_suffix(wrapped, "…"))
 	line_height := c.int(ttf.GetFontHeight(fonts[.Small]))
-	probe := ttf.CreateText(text_engine, fonts[.Small], raw_data(wrapped), c.size_t(len(wrapped)))
+	probe := ttf.CreateText(
+		render_assets.text_engine,
+		fonts[.Small],
+		raw_data(wrapped),
+		c.size_t(len(wrapped)),
+	)
 	assert(probe != nil)
 	assert(ttf.SetTextWrapWidth(probe, 400))
 	wrapped_width, wrapped_height: c.int

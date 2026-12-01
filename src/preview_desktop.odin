@@ -386,7 +386,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		math.abs(initial_view.y + initial_view.height - view_height) < 0.1,
 		"the library must reach the bottom edge",
 	)
-	assert(icon_pixels == i32(scaled(48)))
+	assert(render_assets.icon_pixels == i32(scaled(48)))
 	if os.args[1] == "4k" {
 		assert(view_width == 3840 && view_height == 2160)
 		assert(text_sizes[.Body] == BASE_TEXT_SIZES[.Body] * 2)

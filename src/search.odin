@@ -14,6 +14,7 @@ search_text: strings.Builder
 search_editor: edit.State
 search_scroll: f32
 SEARCH_CARET_WIDTH :: f32(1)
+search_icon_tint := COLOR_MUTED
 
 close_search :: proc() {
 	edit.destroy(&search_editor)
@@ -170,26 +171,9 @@ search_pointer :: proc(x: f32, extend: bool = false) {
 	dirty = true
 }
 
-render_search_text :: proc(
-	renderer: ^sdl.Renderer,
-	rect: sdl.FRect,
-	index: int,
-	clip: sdl.Rect,
-) -> bool {
-	// The fixed icon stays outside the scrolling text's clip.
-	box := clay.GetElementData(clay.ID("search-icon")).boundingBox
-	destination := sdl.FRect{box.x, box.y, box.width, box.height}
-	texture := icons[.Search]
-	if !sdl.SetTextureColorMod(
-		texture,
-		u8(COLOR_MUTED[0]),
-		u8(COLOR_MUTED[1]),
-		u8(COLOR_MUTED[2]),
-	) {return false}
-	defer _ = sdl.SetTextureColorMod(texture, 255, 255, 255)
-	if !sdl.RenderTexture(renderer, texture, nil, &destination) {return false}
+render_search_text :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, clip: sdl.Rect) -> bool {
 	value := strings.to_string(search_text)
-	text := frame_text(index, fonts[.Heading], value == "" ? "Search YouTube" : value)
+	text := frame_text(fonts[.Heading], value == "" ? "Search YouTube" : value)
 	if text == nil {return false}
 	caret, caret_ok := search_text_x(text, search_editor.selection[0])
 	anchor, anchor_ok := search_text_x(text, search_editor.selection[1])
@@ -253,16 +237,7 @@ search_layout :: proc() {
 			cornerRadius = clay.CornerRadiusAll(scaled(4)),
 		},
 		) {
-			if clay.UI(clay.ID("search-icon"))(
-			{
-				layout = {
-					sizing = {
-						width = clay.SizingFixed(scaled(32)),
-						height = clay.SizingFixed(scaled(32)),
-					},
-				},
-			},
-			) {}
+			icon(.Search, 32, &search_icon_tint)
 			if clay.UI(clay.ID("search-text"))(
 			{
 				layout = {
