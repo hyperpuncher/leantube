@@ -66,6 +66,7 @@ stop_image_loader :: proc() {
 	delete(image_loader.avatars)
 	delete(image_loader.visitor)
 	delete(image_loader.directory)
+	close_image_cache_index()
 	image_loader = {}
 }
 
