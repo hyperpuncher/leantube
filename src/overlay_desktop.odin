@@ -1,6 +1,7 @@
 #+build linux:default amd64, linux:default arm64
 package main
 
+import "core:math"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
@@ -16,6 +17,34 @@ Overlay_State :: struct {
 	toast_pushed:  bool,
 }
 
+@(private = "file")
+mask_circle_surface :: proc(src: ^sdl.Surface) -> ^sdl.Surface {
+	surf := sdl.ConvertSurface(src, .RGBA32)
+	if surf == nil {return nil}
+	if sdl.MUSTLOCK(surf) && !sdl.LockSurface(surf) {
+		sdl.DestroySurface(surf)
+		return nil
+	}
+	defer if sdl.MUSTLOCK(surf) {sdl.UnlockSurface(surf)}
+	cx := f32(surf.w) * 0.5
+	cy := f32(surf.h) * 0.5
+	r := min(cx, cy) - 0.5
+	pixels := ([^]u8)(surf.pixels)
+	pitch := int(surf.pitch)
+	for py in 0 ..< surf.h {
+		dy := f32(py) + 0.5 - cy
+		row := pixels[int(py) * pitch:]
+		for px in 0 ..< surf.w {
+			dx := f32(px) + 0.5 - cx
+			d := math.sqrt(dx * dx + dy * dy) - r
+			cov := clamp(0.5 - d, 0, 1)
+			off := int(px) * 4 + 3
+			row[off] = u8(math.round(f32(row[off]) * cov))
+		}
+	}
+	return surf
+}
+
 overlay_sync_avatar :: proc(ov: ^Overlay_State) -> bool {
 	if ov.renderer == nil || player_channel_avatar != nil {return false}
 	sources := [2]string {
@@ -26,8 +55,11 @@ overlay_sync_avatar :: proc(ov: ^Overlay_State) -> bool {
 		if source == "" || !cached_image_exists(image_loader.cache, source) {continue}
 		surface := read_cached_image(image_loader.cache, source, 2 * PLAYER_AVATAR_SIZE)
 		if surface == nil {continue}
-		tex := upload_surface(ov.renderer, surface)
+		masked := mask_circle_surface(surface)
 		sdl.DestroySurface(surface)
+		if masked == nil {continue}
+		tex := upload_surface(ov.renderer, masked)
+		sdl.DestroySurface(masked)
 		if tex != nil {
 			player_channel_avatar = tex
 			return true

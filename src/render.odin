@@ -311,7 +311,8 @@ render_commands :: proc(
 			source := sdl.FRect{0, 0, rect.w / scale, rect.h / scale}
 			source.x = (width - source.w) / 2
 			source.y = (height - source.h) / 2
-			if data.cornerRadius != (clay.CornerRadius{}) {
+			if data.cornerRadius != (clay.CornerRadius{}) &&
+			   !(overlay_surface != nil && texture == player_channel_avatar) {
 				if !rounded_shape(
 					renderer,
 					rect,
