@@ -10,6 +10,7 @@ import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import sdl "vendor:sdl3"
 import img "vendor:sdl3/image"
 
@@ -27,12 +28,46 @@ image_cache_path :: proc(cache: Image_Cache, source: string) -> string {
 	return fmt.aprintf("%s/%016x.image", cache.directory, hash.fnv64a(transmute([]u8)source))
 }
 
+@(private = "file")
+image_cache_mutex: sync.Mutex
+@(private = "file")
+image_cache_dir_hash: u64
+@(private = "file")
+image_cache_bytes: i64
+@(private = "file")
+image_cache_known: bool
+
+@(private = "file")
+note_image_cache_write :: proc(cache: Image_Cache, written_bytes: i64) {
+	sync.guard(&image_cache_mutex)
+	dir_hash := hash.fnv64a(transmute([]u8)cache.directory)
+	if image_cache_known && image_cache_dir_hash == dir_hash {
+		image_cache_bytes += written_bytes
+	}
+}
+
+@(private = "file")
+invalidate_image_cache_size :: proc(cache: Image_Cache) {
+	sync.guard(&image_cache_mutex)
+	if image_cache_known && image_cache_dir_hash == hash.fnv64a(transmute([]u8)cache.directory) {
+		image_cache_known = false
+	}
+}
+
 // Reserve space before writing. Hits do not change the download order.
 trim_image_cache :: proc(cache: Image_Cache, incoming_bytes: i64 = 0) -> bool {
 	if cache.directory == "" ||
 	   incoming_bytes < 0 ||
 	   cache.maximum_bytes < 0 ||
 	   incoming_bytes > cache.maximum_bytes {return false}
+	sync.guard(&image_cache_mutex)
+	dir_hash := hash.fnv64a(transmute([]u8)cache.directory)
+	if incoming_bytes > 0 &&
+	   image_cache_known &&
+	   image_cache_dir_hash == dir_hash &&
+	   image_cache_bytes + incoming_bytes <= cache.maximum_bytes {
+		return true
+	}
 	// SDL uses libc filesystem APIs; Odin's directory scan requires statx.
 	directory := strings.clone_to_cstring(cache.directory)
 	defer delete(directory)
@@ -56,12 +91,16 @@ trim_image_cache :: proc(cache: Image_Cache, incoming_bytes: i64 = 0) -> bool {
 		append(&files, Entry{path, i64(info.size), info.modify_time})
 		total += i64(info.size)
 	}
-	if total <= cache.maximum_bytes {return true}
-	slice.sort_by(files[:], proc(a, b: Entry) -> bool {return a.modified < b.modified})
-	for file in files {
-		if total <= cache.maximum_bytes {return true}
-		if os.remove(string(file.path)) == nil {total -= file.size}
+	if total > cache.maximum_bytes {
+		slice.sort_by(files[:], proc(a, b: Entry) -> bool {return a.modified < b.modified})
+		for file in files {
+			if total <= cache.maximum_bytes {break}
+			if os.remove(string(file.path)) == nil {total -= file.size}
+		}
 	}
+	image_cache_dir_hash = dir_hash
+	image_cache_bytes = max(0, total - incoming_bytes)
+	image_cache_known = true
 	return total <= cache.maximum_bytes
 }
 
@@ -85,7 +124,9 @@ read_cached_image :: proc(cache: Image_Cache, source: string, target: i32) -> ^s
 	defer delete(bytes)
 	surface: ^sdl.Surface
 	if error == nil {surface = decode_image(bytes, target)}
-	if surface == nil {_ = os.remove(path)}
+	if surface == nil {
+		if os.remove(path) == nil {invalidate_image_cache_size(cache)}
+	}
 	return surface
 }
 
@@ -116,7 +157,13 @@ load_cached_image :: proc(
 		// Cache files are disposable: a partial file is fetched again on the next read.
 		path := image_cache_path(cache, key)
 		defer delete(path)
-		if path != "" && os.write_entire_file(path, bytes[:]) != nil {_ = os.remove(path)}
+		if path != "" {
+			if os.write_entire_file(path, bytes[:]) == nil {
+				note_image_cache_write(cache, i64(len(bytes)))
+			} else {
+				_ = os.remove(path)
+			}
+		}
 	}
 	return surface
 }
