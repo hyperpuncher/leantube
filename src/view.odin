@@ -20,9 +20,14 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 	width, height: c.int
 	if !sdl.GetRenderOutputSize(renderer, &width, &height) {return false}
 	scale := ui_scale // Offscreen tests provide the display scale explicitly.
-	if window := sdl.GetRenderWindow(renderer); window != nil {
-		scale = sdl.GetWindowDisplayScale(window)
-		if scale <= 0 {return false}
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		// Android TV reports xhdpi density=2.0 at 1080p; LeanTube design units are 1080p-based.
+		scale = height > 0 ? f32(height) / 1080 : 1
+	} else {
+		if window := sdl.GetRenderWindow(renderer); window != nil {
+			scale = sdl.GetWindowDisplayScale(window)
+			if scale <= 0 {return false}
+		}
 	}
 	density_changed := view_width == 0 || ui_scale != scale
 	changed := view_width != f32(width) || view_height != f32(height) || density_changed

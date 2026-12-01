@@ -17,6 +17,10 @@ check: host-qr
 	odin check src {{vet_flags}} -vet-packages={{project_packages}} -define:UI_TEST=true
 	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages={{project_packages}}
 	odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm32
+	if [[ -d .cache/toolchain/android-sdk/ndk/30.0.16248370 ]]; then \
+		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm64 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm32 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+	fi
 	shopt -s globstar; shellcheck -x scripts/**/*.sh tests/**/*.sh
 	bun check
 
@@ -76,7 +80,8 @@ build platform="linux" profile="dev":
 			bash scripts/build.sh {{quote(profile)}}
 			ares-package build/webos/{{profile}}/app -o build/webos/{{profile}}
 			;;
-		*) echo 'expected linux, amd64, arm64, or webos' >&2; exit 2 ;;
+		android) bash scripts/build-android.sh {{quote(profile)}} ;;
+		*) echo 'expected linux, amd64, arm64, webos, or android' >&2; exit 2 ;;
 	esac
 
 bundle: (build "linux" "release")
@@ -112,6 +117,10 @@ setup-libs:
 # Build pinned FFmpeg inputs for native playback and diagnostics.
 setup-reader:
 	bash scripts/setup-reader.sh
+
+# Provision Android SDK/NDK and build Android native libraries in the toolchain cache.
+setup-android:
+	bash scripts/setup-android.sh
 
 # Build the same reader against host libraries to isolate device/library differences.
 bench-host:
@@ -210,7 +219,13 @@ install platform profile="dev" device="":
 	case {{quote(platform)}} in
 		odroid) bash scripts/install-odroid.sh {{quote(profile)}} {{quote(device)}} ;;
 		webos) bash scripts/install-webos.sh {{quote(profile)}} {{quote(device)}} ;;
-		*) echo 'expected odroid or webos' >&2; exit 2 ;;
+		android)
+			apk="build/leantube-android-{{profile}}.apk"
+			adb_args=()
+			if [[ -n {{quote(device)}} ]]; then adb_args=(-s {{quote(device)}}); fi
+			adb "${adb_args[@]}" install -r "$apk"
+			;;
+		*) echo 'expected odroid, webos, or android' >&2; exit 2 ;;
 	esac
 
 run:

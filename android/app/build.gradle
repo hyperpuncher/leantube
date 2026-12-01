@@ -1,0 +1,52 @@
+plugins {
+	id 'com.android.application'
+}
+
+def sdlJavaDir = file(project.findProperty('SDL_JAVA_DIR') ?: '../../.cache/toolchain/src/SDL/android-project/app/src/main/java')
+def jniLibsDir = file(project.findProperty('JNI_LIBS_DIR') ?: '../../build/android/jniLibs')
+def appVersionName = project.findProperty('APP_VERSION_NAME') ?: '0.1.0'
+def appVersionCode = (project.findProperty('APP_VERSION_CODE') ?: '1') as int
+
+android {
+	namespace = "org.hyperpuncher.leantube"
+	compileSdk = 36
+
+	defaultConfig {
+		applicationId = "org.hyperpuncher.leantube"
+		minSdk = 29
+		targetSdk = 36
+		versionCode = appVersionCode
+		versionName = appVersionName
+	}
+
+	compileOptions {
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
+	}
+
+	sourceSets {
+		main {
+			java.srcDirs = ['src/main/java', sdlJavaDir]
+			jniLibs.srcDirs = [jniLibsDir]
+		}
+	}
+
+	buildTypes {
+		release {
+			minifyEnabled = true
+			shrinkResources = true
+			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+		}
+	}
+
+	lint {
+		checkReleaseBuilds = false
+		abortOnError = false
+	}
+}
+
+dependencies {
+	implementation 'androidx.annotation:annotation:1.9.1'
+	implementation 'androidx.media3:media3-exoplayer:1.11.1'
+	implementation 'androidx.media3:media3-ui:1.11.1'
+}

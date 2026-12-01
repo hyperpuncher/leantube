@@ -2,8 +2,10 @@ package clay
 
 import "core:c"
 
-// Upstream has no ARM32 soft-float archive for the B9.
-when ODIN_OS == .Linux && ODIN_ARCH == .arm32 {
+// Upstream has no ARM32 soft-float archive for the B9, and Android links per-ABI.
+when ODIN_PLATFORM_SUBTARGET == .Android {
+	foreign import Clay "system:clay"
+} else when ODIN_OS == .Linux && ODIN_ARCH == .arm32 {
 	foreign import Clay "system:clay"
 } else when ODIN_OS == .Linux && ODIN_ARCH == .amd64 {
 	foreign import Clay "linux/clay.a"

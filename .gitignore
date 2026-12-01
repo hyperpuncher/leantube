@@ -1,4 +1,8 @@
 build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 vendor/clay/linux-arm64/
 node_modules/
 .cache/

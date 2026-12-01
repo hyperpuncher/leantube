@@ -72,10 +72,16 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			return_to_grid = true
 		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
 			_ = player_pause(!paused)
+		case sdl.K_MEDIA_PLAY_PAUSE:
+			_ = player_pause(!paused)
 		case sdl.K_MEDIA_PLAY:
 			_ = player_pause(false)
 		case sdl.K_MEDIA_PAUSE:
 			_ = player_pause(true)
+		case sdl.K_MEDIA_REWIND:
+			queue_seek(-10000)
+		case sdl.K_MEDIA_FAST_FORWARD:
+			queue_seek(10000)
 		case sdl.K_LEFT, sdl.K_RIGHT:
 			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
 		case sdl.K_UP, sdl.K_DOWN:

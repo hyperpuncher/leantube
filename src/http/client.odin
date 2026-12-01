@@ -1,4 +1,5 @@
 #+build !wasi
+#+build !linux:android
 package http
 
 import "base:runtime"
