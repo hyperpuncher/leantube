@@ -16,7 +16,6 @@ import sdl "vendor:sdl3"
 
 AMLOGIC_VPU_CARD :: "/dev/dri/by-path/platform-ff900000.vpu-card"
 AMLOGIC_HDMI_AUDIO :: "alsa/hdmi:CARD=ODROIDN2,DEV=0"
-OSD_TIMEOUT_MS :: 3000
 
 active_mpv: ^MPV_Handle
 
@@ -54,6 +53,8 @@ MPV_Action :: enum {
 	None,
 	Stop,
 	Toggle,
+	Play,
+	Pause,
 	Back,
 	Fwd,
 	Faster,
@@ -537,6 +538,7 @@ play_mpv_stream :: proc(
 	_ = mpv_observe_property(mpv, 1, "time-pos", .DOUBLE)
 	_ = mpv_observe_property(mpv, 2, "duration", .DOUBLE)
 	_ = mpv_observe_property(mpv, 3, "pause", .FLAG)
+	_ = mpv_observe_property(mpv, 4, "demuxer-cache-time", .DOUBLE)
 
 	if !kms {
 		mpv_cmd(
@@ -573,6 +575,7 @@ play_mpv_stream :: proc(
 	osd_dirty := false
 	osd_static_dirty := false
 	last_osd_sec: i64 = -1
+	cache_end_ms: f64
 	next_avatar_sync_at: u64
 
 	apply_action :: proc(
@@ -589,6 +592,10 @@ play_mpv_stream :: proc(
 			return
 		case .Toggle:
 			mpv_cmd(mpv, "cycle", "pause")
+		case .Play:
+			_ = player_pause(false)
+		case .Pause:
+			_ = player_pause(true)
 		case .Back:
 			queue_seek(-10000)
 		case .Fwd:
@@ -597,16 +604,16 @@ play_mpv_stream :: proc(
 			rate = min(2.0, rate + 0.25)
 			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
 		case .Slower:
-			rate = max(0.25, rate - 0.25)
+			rate = max(0.5, rate - 0.25)
 			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
 		case .Osd:
 			osd_visible^ = !osd_visible^
-			controls_until = osd_visible^ ? now + OSD_TIMEOUT_MS : 0
+			controls_until = osd_visible^ ? now + PLAYER_CONTROLS_MS : 0
 			osd_dirty^ = true
 			return
 		}
 		osd_visible^ = true
-		controls_until = now + OSD_TIMEOUT_MS
+		controls_until = now + PLAYER_CONTROLS_MS
 		osd_dirty^ = true
 	}
 
@@ -614,11 +621,12 @@ play_mpv_stream :: proc(
 		free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 		if kms {
-			keys: [16]u16
+			keys: [16]Evdev_Key
 			count := evdev_poll(&evdev, keys[:])
 			for i in 0 ..< count {
+				k := keys[i]
 				action: MPV_Action
-				switch keys[i] {
+				switch k.code {
 				case KEY_ESC,
 				     KEY_BACKSPACE,
 				     KEY_BACK,
@@ -627,9 +635,13 @@ play_mpv_stream :: proc(
 				     KEY_STOP,
 				     KEY_STOPCD,
 				     KEY_Q:
-					action = .Stop
-				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE, KEY_PLAY, KEY_PAUSE:
-					action = .Toggle
+					if !k.repeat {action = .Stop}
+				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE:
+					if !k.repeat {action = .Toggle}
+				case KEY_PLAY:
+					if !k.repeat {action = .Play}
+				case KEY_PAUSE:
+					if !k.repeat {action = .Pause}
 				case KEY_LEFT, KEY_REWIND:
 					action = .Back
 				case KEY_RIGHT, KEY_FASTFORWARD:
@@ -639,16 +651,16 @@ play_mpv_stream :: proc(
 				case KEY_DOWN:
 					action = .Slower
 				case KEY_O, KEY_I, KEY_INFO:
-					action = .Osd
+					if !k.repeat {action = .Osd}
 				}
 				apply_action(mpv, action, now, &osd_visible, &osd_dirty)
 			}
 		}
 
-		ev := mpv_wait_event(mpv, kms ? 0.02 : 0.1)
-		now = sdl.GetTicks()
-
-		if ev != nil {
+		for ev := mpv_wait_event(mpv, kms ? 0.02 : 0.1);
+		    ev != nil && ev.event_id != .NONE;
+		    ev = mpv_wait_event(mpv, 0) {
+			now = sdl.GetTicks()
 			#partial switch ev.event_id {
 			case .PROPERTY_CHANGE:
 				if ev.data != nil {
@@ -661,6 +673,16 @@ play_mpv_stream :: proc(
 								if pos_s >= 0 {
 									final_ms = pos_s * 1000.0
 									timeline.position_ms = final_ms
+									if cache_end_ms > 0 &&
+									   model.set_buffered_range(
+										   &timeline,
+										   final_ms,
+										   cache_end_ms,
+										   duration_ms,
+									   ) &&
+									   osd_visible {
+										osd_dirty = true
+									}
 									if !seek_pending.active && timeline.seek_target_ms < 0 {
 										if target := sb.skip_target(
 											sponsor_segments[:],
@@ -671,7 +693,7 @@ play_mpv_stream :: proc(
 											_ = seek_to(target)
 											show_notice("Skipped sponsor")
 											osd_visible = true
-											controls_until = now + OSD_TIMEOUT_MS
+											controls_until = now + PLAYER_CONTROLS_MS
 											osd_dirty = true
 										}
 									}
@@ -684,7 +706,28 @@ play_mpv_stream :: proc(
 							}
 						case 3:
 							if prop.format == .FLAG {
-								paused = (cast(^c.int)prop.data)^ != 0
+								next_paused := (cast(^c.int)prop.data)^ != 0
+								if next_paused != paused {
+									paused = next_paused
+									if paused {osd_visible = true}
+									if osd_visible {osd_dirty = true}
+								}
+							}
+						case 4:
+							if prop.format == .DOUBLE {
+								cache_s := (cast(^f64)prop.data)^
+								if cache_s >= 0 {
+									cache_end_ms = cache_s * 1000.0
+									if model.set_buffered_range(
+										   &timeline,
+										   timeline.position_ms,
+										   cache_end_ms,
+										   duration_ms,
+									   ) &&
+									   osd_visible {
+										osd_dirty = true
+									}
+								}
 							}
 						}
 					}
@@ -734,7 +777,7 @@ play_mpv_stream :: proc(
 								}
 							}
 							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
+							controls_until = now + PLAYER_CONTROLS_MS
 							osd_dirty = true
 							osd_static_dirty = true
 						}
@@ -743,6 +786,7 @@ play_mpv_stream :: proc(
 			case .PLAYBACK_RESTART:
 				if timeline.seek_target_ms >= 0 {
 					model.seek_done(&timeline)
+					final_ms = timeline.position_ms
 					if osd_visible {osd_dirty = true}
 				}
 			case .FILE_LOADED:
@@ -760,8 +804,10 @@ play_mpv_stream :: proc(
 			}
 		}
 
-		if return_to_grid {
+		now = sdl.GetTicks()
+		if return_to_grid || browsing {
 			mpv_cmd(mpv, "stop")
+			continue
 		}
 		apply_pending_seek(now)
 		if ov_ok {
@@ -772,7 +818,9 @@ play_mpv_stream :: proc(
 					osd_static_dirty = true
 				}
 			}
+			had_toast := toast_until != 0
 			expire_toast(now)
+			if had_toast && toast_until == 0 {osd_dirty = true}
 			if osd_visible && !paused && !player_controls_visible() && now >= controls_until {
 				osd_visible = false
 				controls_until = 0

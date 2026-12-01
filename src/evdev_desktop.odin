@@ -45,6 +45,11 @@ Input_Event :: struct {
 	value:   i32,
 }
 
+Evdev_Key :: struct {
+	code:   u16,
+	repeat: bool,
+}
+
 Evdev_Set :: struct {
 	fds:   [16]posix.FD,
 	count: int,
@@ -72,7 +77,7 @@ evdev_close :: proc(set: ^Evdev_Set) {
 	set.count = 0
 }
 
-evdev_poll :: proc(set: ^Evdev_Set, out: []u16) -> int {
+evdev_poll :: proc(set: ^Evdev_Set, out: []Evdev_Key) -> int {
 	n := 0
 	for i in 0 ..< set.count {
 		fd := set.fds[i]
@@ -82,7 +87,7 @@ evdev_poll :: proc(set: ^Evdev_Set, out: []u16) -> int {
 			got := posix.read(fd, cast([^]u8)&ev, size_of(Input_Event))
 			if got != size_of(Input_Event) {break}
 			if ev.type == EV_KEY && (ev.value == 1 || ev.value == 2) {
-				out[n] = ev.code
+				out[n] = {ev.code, ev.value == 2}
 				n += 1
 			}
 		}
