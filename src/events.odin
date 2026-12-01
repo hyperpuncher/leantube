@@ -1,7 +1,30 @@
 package main
 
 import clay "../vendor/clay"
+import "core:sync/chan"
 import sdl "vendor:sdl3"
+
+@(private = "file")
+clamp_deadline :: proc(timeout: ^i32, now, deadline: u64) {
+	remaining := deadline > now ? i32(min(deadline - now, u64(max(i32)))) : 0
+	if timeout^ < 0 || remaining < timeout^ {timeout^ = remaining}
+}
+
+// Compute the exact wait until the next UI deadline or animation frame.
+next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1) -> i32 {
+	if dirty || return_to_grid || chan.len(network_results) > 0 {return 0}
+	if loading_active() {return 16}
+	timeout := idle_cap_ms
+	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
+	if card_action_done_until != 0 {clamp_deadline(&timeout, now, card_action_done_until)}
+	if login_screen && !login_waiting && login_next_poll != 0 {
+		clamp_deadline(&timeout, now, login_next_poll)
+	}
+	if seek_pending.active {clamp_deadline(&timeout, now, seek_pending.at + SEEK_SETTLE_MS)}
+	if !browsing && controls_until != 0 {clamp_deadline(&timeout, now, controls_until)}
+	if toast_until != 0 {clamp_deadline(&timeout, now, toast_until)}
+	return timeout
+}
 
 handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) {
 	#partial switch event.type {

@@ -237,7 +237,8 @@ show_player_channel :: proc(channel_id: string, placeholder: ^sdl.Texture = nil)
 
 poll_network :: proc(renderer: ^sdl.Renderer) {
 	// Bound image uploads per frame so input is still serviced during loading.
-	for _ in 0 ..< 2 {
+	uploads := 0
+	for uploads < 2 {
 		result, ok := chan.try_recv(network_results)
 		if !ok {break}
 		defer free_network_result(&result)
@@ -248,6 +249,7 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 		     .Login_Waiting,
 		     .Login_Authorized,
 		     .Login_Error:
+			if result.surface != nil {uploads += 1}
 			apply_auth_result(renderer, &result)
 		case:
 			if result.page != page {continue}
@@ -257,10 +259,16 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 			case .Catalog:
 				apply_catalog(&result)
 			case .Cover, .Channel_Avatar:
+				if result.surface != nil {uploads += 1}
 				apply_image(renderer, &result)
 			case .Stream:
 				apply_stream(renderer, &result)
 			}
 		}
+	}
+	if chan.len(network_results) > 0 && u32(network_event) != 0 {
+		event: sdl.Event
+		event.type = network_event
+		_ = sdl.PushEvent(&event)
 	}
 }

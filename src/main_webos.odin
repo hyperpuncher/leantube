@@ -157,7 +157,8 @@ main :: proc() {
 		apply_control(window)
 		wheel: f32
 		event: sdl.Event
-		if sdl.WaitEventTimeout(&event, loading_active() ? 0 : 20) {
+		wait_ms := next_event_timeout_ms(sdl.GetTicks(), !browsing || resolving ? 20 : 100)
+		if sdl.WaitEventTimeout(&event, wait_ms) {
 			// SDL documents draining the queue after the blocking wait.
 			for {
 				wheel += handle_event(renderer, event)

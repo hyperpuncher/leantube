@@ -119,7 +119,8 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 	for running {
 		wheel: f32
 		event: sdl.Event
-		if sdl.WaitEventTimeout(&event, loading_active() ? 16 : 100) {
+		wait_ms := next_event_timeout_ms(sdl.GetTicks(), DEV_SMOKE ? 100 : -1)
+		if sdl.WaitEventTimeout(&event, wait_ms) {
 			for {
 				#partial switch event.type {
 				case .KEY_DOWN, .WINDOW_MOUSE_ENTER:

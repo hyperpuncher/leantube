@@ -31,13 +31,32 @@ MPV_Format :: enum c.int {
 }
 
 MPV_Event_ID :: enum c.int {
-	NONE           = 0,
-	SHUTDOWN       = 1,
-	LOG_MESSAGE    = 2,
-	END_FILE       = 7,
-	FILE_LOADED    = 8,
-	CLIENT_MESSAGE = 16,
-	VIDEO_RECONFIG = 17,
+	NONE            = 0,
+	SHUTDOWN        = 1,
+	LOG_MESSAGE     = 2,
+	END_FILE        = 7,
+	FILE_LOADED     = 8,
+	CLIENT_MESSAGE  = 16,
+	VIDEO_RECONFIG  = 17,
+	PROPERTY_CHANGE = 22,
+}
+
+MPV_Event_Property :: struct {
+	name:   cstring,
+	format: MPV_Format,
+	data:   rawptr,
+}
+
+@(private = "file")
+MPV_Action :: enum {
+	None,
+	Stop,
+	Toggle,
+	Back,
+	Fwd,
+	Faster,
+	Slower,
+	Osd,
 }
 
 MPV_Event_Client_Message :: struct {
@@ -83,6 +102,7 @@ foreign libmpv {
 	mpv_set_property_string :: proc(ctx: ^MPV_Handle, name: cstring, data: cstring) -> c.int ---
 	mpv_command :: proc(ctx: ^MPV_Handle, args: [^]cstring) -> c.int ---
 	mpv_get_property :: proc(ctx: ^MPV_Handle, name: cstring, format: MPV_Format, data: rawptr) -> c.int ---
+	mpv_observe_property :: proc(ctx: ^MPV_Handle, reply_userdata: u64, name: cstring, format: MPV_Format) -> c.int ---
 	mpv_get_property_string :: proc(ctx: ^MPV_Handle, name: cstring) -> cstring ---
 	mpv_free :: proc(data: rawptr) ---
 	mpv_wait_event :: proc(ctx: ^MPV_Handle, timeout: f64) -> ^MPV_Event ---
@@ -512,6 +532,9 @@ play_mpv_stream :: proc(
 		return final_ms, false, string(mpv_error_string(err))
 	}
 	_ = mpv_request_log_messages(mpv, "warn")
+	_ = mpv_observe_property(mpv, 1, "time-pos", .DOUBLE)
+	_ = mpv_observe_property(mpv, 2, "duration", .DOUBLE)
+	_ = mpv_observe_property(mpv, 3, "pause", .FLAG)
 
 	if !kms {
 		mpv_cmd(
@@ -548,6 +571,42 @@ play_mpv_stream :: proc(
 	osd_dirty := false
 	osd_static_dirty := false
 	last_osd_sec: i64 = -1
+	next_avatar_sync_at: u64
+
+	apply_action :: proc(
+		mpv: ^MPV_Handle,
+		action: MPV_Action,
+		now: u64,
+		osd_visible, osd_dirty: ^bool,
+	) {
+		switch action {
+		case .None:
+			return
+		case .Stop:
+			mpv_cmd(mpv, "stop")
+			return
+		case .Toggle:
+			mpv_cmd(mpv, "cycle", "pause")
+		case .Back:
+			mpv_cmd(mpv, "seek", "-10")
+		case .Fwd:
+			mpv_cmd(mpv, "seek", "10")
+		case .Faster:
+			rate = min(2.0, rate + 0.25)
+			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
+		case .Slower:
+			rate = max(0.25, rate - 0.25)
+			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
+		case .Osd:
+			osd_visible^ = !osd_visible^
+			controls_until = osd_visible^ ? now + OSD_TIMEOUT_MS : 0
+			osd_dirty^ = true
+			return
+		}
+		osd_visible^ = true
+		controls_until = now + OSD_TIMEOUT_MS
+		osd_dirty^ = true
+	}
 
 	for {
 		free_all(context.temp_allocator)
@@ -556,6 +615,7 @@ play_mpv_stream :: proc(
 			keys: [16]u16
 			count := evdev_poll(&evdev, keys[:])
 			for i in 0 ..< count {
+				action: MPV_Action
 				switch keys[i] {
 				case KEY_ESC,
 				     KEY_BACKSPACE,
@@ -565,70 +625,67 @@ play_mpv_stream :: proc(
 				     KEY_STOP,
 				     KEY_STOPCD,
 				     KEY_Q:
-					mpv_cmd(mpv, "stop")
+					action = .Stop
 				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE, KEY_PLAY, KEY_PAUSE:
-					mpv_cmd(mpv, "cycle", "pause")
-					osd_visible = true
-					controls_until = now + OSD_TIMEOUT_MS
-					osd_dirty = true
+					action = .Toggle
 				case KEY_LEFT, KEY_REWIND:
-					mpv_cmd(mpv, "seek", "-10")
-					osd_visible = true
-					controls_until = now + OSD_TIMEOUT_MS
-					osd_dirty = true
+					action = .Back
 				case KEY_RIGHT, KEY_FASTFORWARD:
-					mpv_cmd(mpv, "seek", "10")
-					osd_visible = true
-					controls_until = now + OSD_TIMEOUT_MS
-					osd_dirty = true
+					action = .Fwd
 				case KEY_UP:
-					rate = min(2.0, rate + 0.25)
-					_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-					osd_visible = true
-					controls_until = now + OSD_TIMEOUT_MS
-					osd_dirty = true
+					action = .Faster
 				case KEY_DOWN:
-					rate = max(0.25, rate - 0.25)
-					_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-					osd_visible = true
-					controls_until = now + OSD_TIMEOUT_MS
-					osd_dirty = true
+					action = .Slower
 				case KEY_O, KEY_I, KEY_INFO:
-					osd_visible = !osd_visible
-					controls_until = osd_visible ? now + OSD_TIMEOUT_MS : 0
-					osd_dirty = true
+					action = .Osd
 				}
+				apply_action(mpv, action, now, &osd_visible, &osd_dirty)
 			}
 		}
 
-		ev := mpv_wait_event(mpv, kms ? 0.02 : 0.05)
+		ev := mpv_wait_event(mpv, kms ? 0.02 : 0.1)
 		now = sdl.GetTicks()
-
-		pos_s, dur_s: f64
-		if mpv_get_property(mpv, "time-pos", .DOUBLE, &pos_s) == 0 && pos_s >= 0 {
-			final_ms = pos_s * 1000.0
-			timeline.position_ms = final_ms
-			if mpv_get_property(mpv, "duration", .DOUBLE, &dur_s) == 0 && dur_s > 0 {
-				duration_ms = dur_s * 1000.0
-			}
-			if target := sb.skip_target(sponsor_segments[:], final_ms, duration_ms);
-			   target > final_ms {
-				sb.mark_skipped(sponsor_segments[:], final_ms, target)
-				target_cstr := fmt.ctprintf("%.3f", target / 1000.0)
-				mpv_cmd(mpv, "seek", target_cstr, "absolute")
-				show_notice("Skipped sponsor")
-				osd_visible = true
-				controls_until = now + OSD_TIMEOUT_MS
-				osd_dirty = true
-			}
-		}
-		paused_flag: c.int
-		if mpv_get_property(mpv, "pause", .FLAG, &paused_flag) == 0 {
-			paused = paused_flag != 0
-		}
 
 		if ev != nil {
 			#partial switch ev.event_id {
+			case .PROPERTY_CHANGE:
+				if ev.data != nil {
+					prop := cast(^MPV_Event_Property)ev.data
+					if prop.data != nil {
+						switch ev.reply_userdata {
+						case 1:
+							if prop.format == .DOUBLE {
+								pos_s := (cast(^f64)prop.data)^
+								if pos_s >= 0 {
+									final_ms = pos_s * 1000.0
+									timeline.position_ms = final_ms
+									if target := sb.skip_target(
+										sponsor_segments[:],
+										final_ms,
+										duration_ms,
+									); target > final_ms {
+										sb.mark_skipped(sponsor_segments[:], final_ms, target)
+										target_cstr := fmt.ctprintf("%.3f", target / 1000.0)
+										mpv_cmd(mpv, "seek", target_cstr, "absolute")
+										show_notice("Skipped sponsor")
+										osd_visible = true
+										controls_until = now + OSD_TIMEOUT_MS
+										osd_dirty = true
+									}
+								}
+							}
+						case 2:
+							if prop.format == .DOUBLE {
+								dur_s := (cast(^f64)prop.data)^
+								if dur_s > 0 {duration_ms = dur_s * 1000.0}
+							}
+						case 3:
+							if prop.format == .FLAG {
+								paused = (cast(^c.int)prop.data)^ != 0
+							}
+						}
+					}
+				}
 			case .LOG_MESSAGE:
 				if ev.data != nil {
 					msg := cast(^MPV_Event_Log_Message)ev.data
@@ -643,38 +700,19 @@ play_mpv_stream :: proc(
 					if cm.num_args > 0 && cm.args[0] != nil {
 						switch string(cm.args[0]) {
 						case "stop":
-							mpv_cmd(mpv, "stop")
+							apply_action(mpv, .Stop, now, &osd_visible, &osd_dirty)
 						case "toggle":
-							mpv_cmd(mpv, "cycle", "pause")
-							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
-							osd_dirty = true
+							apply_action(mpv, .Toggle, now, &osd_visible, &osd_dirty)
 						case "back":
-							mpv_cmd(mpv, "seek", "-10")
-							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
-							osd_dirty = true
+							apply_action(mpv, .Back, now, &osd_visible, &osd_dirty)
 						case "fwd":
-							mpv_cmd(mpv, "seek", "10")
-							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
-							osd_dirty = true
+							apply_action(mpv, .Fwd, now, &osd_visible, &osd_dirty)
 						case "faster":
-							rate = min(2.0, rate + 0.25)
-							_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
-							osd_dirty = true
+							apply_action(mpv, .Faster, now, &osd_visible, &osd_dirty)
 						case "slower":
-							rate = max(0.25, rate - 0.25)
-							_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
-							osd_visible = true
-							controls_until = now + OSD_TIMEOUT_MS
-							osd_dirty = true
+							apply_action(mpv, .Slower, now, &osd_visible, &osd_dirty)
 						case "osd":
-							osd_visible = !osd_visible
-							controls_until = osd_visible ? now + OSD_TIMEOUT_MS : 0
-							osd_dirty = true
+							apply_action(mpv, .Osd, now, &osd_visible, &osd_dirty)
 						case "fs":
 							mpv_cmd(mpv, "cycle", "fullscreen")
 						case "wake", "click":
@@ -719,9 +757,12 @@ play_mpv_stream :: proc(
 		}
 		apply_pending_seek(now)
 		if ov_ok {
-			if overlay_sync_avatar(&ov) && osd_visible {
-				osd_dirty = true
-				osd_static_dirty = true
+			if player_channel_avatar == nil && now >= next_avatar_sync_at {
+				next_avatar_sync_at = now + 500
+				if overlay_sync_avatar(&ov) && osd_visible {
+					osd_dirty = true
+					osd_static_dirty = true
+				}
 			}
 			expire_toast(now)
 			if osd_visible && !paused && !player_controls_visible() && now >= controls_until {
