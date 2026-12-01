@@ -32,6 +32,8 @@ Http :: struct {
 	protocol, transfers, connections, retries:     c.long,
 	redirect_status:                               c.long,
 	receive_buffer_request, receive_buffer_actual: c.int,
+	configured:                                    bool,
+	configured_mode:                               string,
 }
 http_socket_options :: proc "c" (
 	arg: rawptr,
@@ -131,33 +133,20 @@ valid_response :: proc(h: ^Http, at, end: i64, status: c.long) -> bool {
 		(h.total < 0 || h.total == h.length) \
 	)
 }
-http_prepare :: proc(h: ^Http, at, end: i64) -> curl.code {
+http_configure :: proc(h: ^Http) -> curl.code {
 	if h.handle == nil {return .E_FAILED_INIT}
-	range := fmt.caprintf("%d-%d", at, end)
-	defer delete(range)
 	url := strings.clone_to_cstring(h.url)
 	defer delete(url)
-	clear(&h.bytes)
-	h.first, h.last, h.length = -1, -1, -1
-	h.redirect_status = 0
 	curl.easy_reset(h.handle)
 	curl.easy_setopt(h.handle, .URL, url) or_return
-	curl.easy_setopt(h.handle, .RANGE, range) or_return
 	version :=
 		h.mode == "curl-h3" ? curl.HTTP_VERSION_3ONLY : h.mode == "curl-auto" ? curl.HTTP_VERSION_3 : curl.HTTP_VERSION_1_1
 	curl.easy_setopt(h.handle, .HTTP_VERSION, c.long(version)) or_return
-	curl.easy_setopt(
-		h.handle,
-		.PROTOCOLS_STR,
-		cstring(strings.has_prefix(h.url, "http://") ? "http,https" : "https"),
-	) or_return
+	protocols := cstring(strings.has_prefix(h.url, "http://") ? "http,https" : "https")
+	curl.easy_setopt(h.handle, .PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(h.handle, .FOLLOWLOCATION, c.long(1)) or_return
 	curl.easy_setopt(h.handle, .MAXREDIRS, c.long(5)) or_return
-	curl.easy_setopt(
-		h.handle,
-		.REDIR_PROTOCOLS_STR,
-		cstring(strings.has_prefix(h.url, "http://") ? "http,https" : "https"),
-	) or_return
+	curl.easy_setopt(h.handle, .REDIR_PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(h.handle, .SSL_VERIFYPEER, c.long(1)) or_return
 	curl.easy_setopt(h.handle, .SSL_VERIFYHOST, c.long(2)) or_return
 	curl.easy_setopt(h.handle, .CAINFO, cstring("/etc/ssl/certs/ca-certificates.crt")) or_return
@@ -175,6 +164,20 @@ http_prepare :: proc(h: ^Http, at, end: i64) -> curl.code {
 	curl.easy_setopt(h.handle, .NOPROGRESS, c.long(0)) or_return
 	curl.easy_setopt(h.handle, .XFERINFOFUNCTION, http_progress) or_return
 	curl.easy_setopt(h.handle, .XFERINFODATA, rawptr(h)) or_return
+	h.configured = true
+	h.configured_mode = h.mode
+	return .E_OK
+}
+http_prepare :: proc(h: ^Http, at, end: i64, fresh: bool = false) -> curl.code {
+	if h.handle == nil {return .E_FAILED_INIT}
+	if !h.configured || h.configured_mode != h.mode {http_configure(h) or_return}
+	buf: [48]u8
+	range := cstring(raw_data(fmt.bprintf(buf[:len(buf) - 1], "%d-%d", at, end)))
+	clear(&h.bytes)
+	h.first, h.last, h.length = -1, -1, -1
+	h.redirect_status = 0
+	curl.easy_setopt(h.handle, .RANGE, range) or_return
+	curl.easy_setopt(h.handle, .FRESH_CONNECT, c.long(fresh ? 1 : 0)) or_return
 	return .E_OK
 }
 http_finish :: proc(h: ^Http, at, end: i64, result: curl.code) -> bool {
@@ -219,8 +222,7 @@ http_fetch :: proc(h: ^Http, at: i64) -> bool {
 		http_finish(h, at, end, result)
 		h.retries += 1
 		if h.mode == "curl-auto" {h.mode = "curl-reuse"}
-		if http_prepare(h, at, end) != .E_OK ||
-		   curl.easy_setopt(h.handle, .FRESH_CONNECT, c.long(1)) != .E_OK {return false}
+		if http_prepare(h, at, end, true) != .E_OK {return false}
 		result = curl.easy_perform(h.handle)
 	}
 	return http_finish(h, at, end, result)
