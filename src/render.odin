@@ -163,7 +163,12 @@ player_fade :: proc(renderer: ^sdl.Renderer, id: string, flip: bool, extend: f32
 	return sdl.RenderTextureTiled(renderer, texture, nil, 1, &rect)
 }
 
-render :: proc(renderer: ^sdl.Renderer, wheel: f32 = 0, dt: f32 = 1.0 / 60) -> bool {
+render :: proc(
+	renderer: ^sdl.Renderer,
+	wheel: f32 = 0,
+	dt: f32 = 1.0 / 60,
+	clear_background: bool = true,
+) -> bool {
 	if !refresh_view(renderer) {return false}
 	if login_screen {
 		if login_code != "" {_ = ensure_login_qr(renderer)}
@@ -179,7 +184,8 @@ render :: proc(renderer: ^sdl.Renderer, wheel: f32 = 0, dt: f32 = 1.0 / 60) -> b
 	when WHITE_PREVIEW {
 		if !browsing {color = {255, 255, 255, 255}}
 	}
-	if !set_color(renderer, color) || !sdl.RenderClear(renderer) {return false}
+	if clear_background &&
+	   (!set_color(renderer, color) || !sdl.RenderClear(renderer)) {return false}
 	// Clay borrows these strings until the render commands have been drawn.
 	elapsed, total, speed, quality: string
 	// quality is a static label and must not be freed.

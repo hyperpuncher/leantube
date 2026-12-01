@@ -111,7 +111,6 @@ stop_playback :: proc() {
 	dirty = true
 }
 
-@(private = "file")
 window_hidden :: proc(window: ^sdl.Window) -> bool {
 	return window != nil && sdl.GetWindowFlags(window) & {.HIDDEN, .MINIMIZED, .OCCLUDED} != {}
 }

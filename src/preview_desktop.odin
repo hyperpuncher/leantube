@@ -79,6 +79,7 @@ main :: proc() {
 			sdl.CreateWindowAndRenderer("LeanTube", win_w, win_h, win_flags, &window, &renderer),
 			string(sdl.GetError()),
 		)
+		_ = sdl.SetRenderVSync(renderer, 1)
 		if is_tv {_ = sdl.HideCursor()}
 	} else {
 		width, height: i32 = 1920, 1080

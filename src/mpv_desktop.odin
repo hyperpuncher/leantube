@@ -36,7 +36,6 @@ MPV_Event_ID :: enum c.int {
 	LOG_MESSAGE      = 2,
 	END_FILE         = 7,
 	FILE_LOADED      = 8,
-	CLIENT_MESSAGE   = 16,
 	VIDEO_RECONFIG   = 17,
 	PLAYBACK_RESTART = 21,
 	PROPERTY_CHANGE  = 22,
@@ -60,11 +59,6 @@ MPV_Action :: enum {
 	Faster,
 	Slower,
 	Osd,
-}
-
-MPV_Event_Client_Message :: struct {
-	num_args: c.int,
-	args:     [^]cstring,
 }
 
 MPV_End_File_Reason :: enum c.int {
@@ -112,6 +106,13 @@ foreign libmpv {
 	mpv_error_string :: proc(err: c.int) -> cstring ---
 	mpv_request_log_messages :: proc(ctx: ^MPV_Handle, min_level: cstring) -> c.int ---
 	mpv_stream_cb_add_ro :: proc(ctx: ^MPV_Handle, protocol: cstring, user_data: rawptr, open_fn: MPV_Stream_CB_Open_Ro_Fn) -> c.int ---
+	mpv_set_wakeup_callback :: proc(ctx: ^MPV_Handle, cb: proc "c" (d: rawptr), d: rawptr) ---
+	mpv_render_context_create :: proc(res: ^^MPV_Render_Context, mpv: ^MPV_Handle, params: [^]MPV_Render_Param) -> c.int ---
+	mpv_render_context_free :: proc(ctx: ^MPV_Render_Context) ---
+	mpv_render_context_set_update_callback :: proc(ctx: ^MPV_Render_Context, cb: proc "c" (cb_ctx: rawptr), cb_ctx: rawptr) ---
+	mpv_render_context_update :: proc(ctx: ^MPV_Render_Context) -> u64 ---
+	mpv_render_context_render :: proc(ctx: ^MPV_Render_Context, params: [^]MPV_Render_Param) -> c.int ---
+	mpv_render_context_report_swap :: proc(ctx: ^MPV_Render_Context) ---
 }
 
 @(private)
@@ -510,12 +511,9 @@ play_mpv_stream :: proc(
 		_ = mpv_set_option_string(mpv, "audio-device", AMLOGIC_HDMI_AUDIO)
 		_ = mpv_set_option_string(mpv, "audio-channels", "auto")
 	} else {
-		_ = mpv_set_option_string(mpv, "vo", "gpu-next")
+		_ = mpv_set_option_string(mpv, "vo", "libmpv")
 		_ = mpv_set_option_string(mpv, "hwdec", "auto-safe")
-		_ = mpv_set_option_string(mpv, "fs", "yes")
-		_ = mpv_set_option_string(mpv, "osc", "no")
-		_ = mpv_set_option_string(mpv, "input-default-bindings", "no")
-		_ = mpv_set_option_string(mpv, "input-vo-keyboard", "yes")
+		_ = mpv_set_option_string(mpv, "video-timing-offset", "0")
 	}
 
 	start_pos_ms := start_ms
@@ -541,17 +539,6 @@ play_mpv_stream :: proc(
 	_ = mpv_observe_property(mpv, 3, "pause", .FLAG)
 	_ = mpv_observe_property(mpv, 4, "demuxer-cache-time", .DOUBLE)
 
-	if !kms {
-		mpv_cmd(
-			mpv,
-			"define-section",
-			"leantube",
-			"ESC script-message stop\nBS script-message stop\nq script-message stop\nSPACE script-message toggle\nENTER script-message toggle\nLEFT script-message back\nRIGHT script-message fwd\nUP script-message faster\nDOWN script-message slower\no script-message osd\ni script-message osd\nf script-message fs\nMOUSE_MOVE script-message wake\nMBTN_LEFT script-message click\n",
-			"force",
-		)
-		mpv_cmd(mpv, "enable-section", "leantube")
-	}
-
 	browsing = false
 	loaded = false
 	paused = false
@@ -563,22 +550,27 @@ play_mpv_stream :: proc(
 		position_ms    = start_pos_ms,
 		seek_target_ms = -1,
 	}
-	// Defer overlay_begin until mpv presents video so the SDL spinner keeps animating.
+
+	if !kms && ui_renderer != nil {
+		return play_mpv_embedded(ui_renderer, mpv, start_pos_ms)
+	}
+
+	// KMS playback (Odroid): DRM plane + software OSD + evdev remote.
 	ov: Overlay_State
 	ov_ok := false
 	defer if ov_ok {overlay_end(&ov)}
 
 	mpv_cmd(mpv, "loadfile", "leantube://video")
 
-	evdev: Evdev_Set
-	if kms {evdev = evdev_open()}
-	defer if kms {evdev_close(&evdev)}
+	evdev := evdev_open()
+	defer evdev_close(&evdev)
 
+	state := MPV_Loop_State {
+		final_ms = start_pos_ms,
+	}
 	osd_visible := false
-	osd_dirty := false
 	osd_static_dirty := false
 	last_osd_sec: i64 = -1
-	cache_end_ms: f64
 	next_avatar_sync_at: u64
 
 	apply_action :: proc(
@@ -623,218 +615,53 @@ play_mpv_stream :: proc(
 	for {
 		free_all(context.temp_allocator)
 		now := sdl.GetTicks()
-		if !kms {
-			// Keep Wayland xdg_wm_base pings answered while mpv owns the loop.
-			sdl_ev: sdl.Event
-			for sdl.PollEvent(&sdl_ev) {
-				#partial switch sdl_ev.type {
-				case .QUIT:
-					running = false
-					mpv_cmd(mpv, "stop")
-				case .KEY_DOWN:
-					if !loaded {
-						code := input_key(sdl_ev.key.raw, sdl_ev.key.key)
-						if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {
-							mpv_cmd(mpv, "stop")
-						}
-					}
-				}
+		keys: [16]Evdev_Key
+		count := evdev_poll(&evdev, keys[:])
+		for i in 0 ..< count {
+			k := keys[i]
+			action: MPV_Action
+			switch k.code {
+			case KEY_ESC,
+			     KEY_BACKSPACE,
+			     KEY_BACK,
+			     KEY_EXIT,
+			     BTN_RIGHT,
+			     KEY_STOP,
+			     KEY_STOPCD,
+			     KEY_Q:
+				if !k.repeat {action = .Stop}
+			case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE:
+				if !k.repeat {action = .Toggle}
+			case KEY_PLAY:
+				if !k.repeat {action = .Play}
+			case KEY_PAUSE:
+				if !k.repeat {action = .Pause}
+			case KEY_LEFT, KEY_REWIND:
+				action = .Back
+			case KEY_RIGHT, KEY_FASTFORWARD:
+				action = .Fwd
+			case KEY_UP:
+				action = .Faster
+			case KEY_DOWN:
+				action = .Slower
+			case KEY_O, KEY_I, KEY_INFO:
+				if !k.repeat {action = .Osd}
 			}
-			if !loaded && ui_renderer != nil {
-				_ = render(ui_renderer)
-			}
-		}
-		if kms {
-			keys: [16]Evdev_Key
-			count := evdev_poll(&evdev, keys[:])
-			for i in 0 ..< count {
-				k := keys[i]
-				action: MPV_Action
-				switch k.code {
-				case KEY_ESC,
-				     KEY_BACKSPACE,
-				     KEY_BACK,
-				     KEY_EXIT,
-				     BTN_RIGHT,
-				     KEY_STOP,
-				     KEY_STOPCD,
-				     KEY_Q:
-					if !k.repeat {action = .Stop}
-				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE, KEY_PLAYPAUSE:
-					if !k.repeat {action = .Toggle}
-				case KEY_PLAY:
-					if !k.repeat {action = .Play}
-				case KEY_PAUSE:
-					if !k.repeat {action = .Pause}
-				case KEY_LEFT, KEY_REWIND:
-					action = .Back
-				case KEY_RIGHT, KEY_FASTFORWARD:
-					action = .Fwd
-				case KEY_UP:
-					action = .Faster
-				case KEY_DOWN:
-					action = .Slower
-				case KEY_O, KEY_I, KEY_INFO:
-					if !k.repeat {action = .Osd}
-				}
-				apply_action(mpv, action, now, &osd_visible, &osd_dirty)
-			}
+			apply_action(mpv, action, now, &osd_visible, &state.osd_dirty)
 		}
 
-		wait_s := kms ? 0.02 : (!loaded ? 0.016 : 0.1)
-		for ev := mpv_wait_event(mpv, wait_s);
+		for ev := mpv_wait_event(mpv, 0.02);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
-			now = sdl.GetTicks()
-			#partial switch ev.event_id {
-			case .PROPERTY_CHANGE:
-				if ev.data != nil {
-					prop := cast(^MPV_Event_Property)ev.data
-					if prop.data != nil {
-						switch ev.reply_userdata {
-						case 1:
-							if prop.format == .DOUBLE {
-								pos_s := (cast(^f64)prop.data)^
-								if pos_s >= 0 {
-									final_ms = pos_s * 1000.0
-									timeline.position_ms = final_ms
-									if !seek_pending.active &&
-									   timeline.seek_target_ms < 0 &&
-									   cache_end_ms > 0 &&
-									   model.set_buffered_range(
-										   &timeline,
-										   final_ms,
-										   cache_end_ms,
-										   duration_ms,
-									   ) &&
-									   osd_visible {
-										osd_dirty = true
-									}
-									if !seek_pending.active && timeline.seek_target_ms < 0 {
-										if target := sb.skip_target(
-											sponsor_segments[:],
-											final_ms,
-											duration_ms,
-										); target > final_ms {
-											sb.mark_skipped(sponsor_segments[:], final_ms, target)
-											_ = seek_to(target)
-											show_notice("Skipped sponsor")
-											osd_visible = true
-											controls_until = now + PLAYER_CONTROLS_MS
-											osd_dirty = true
-										}
-									}
-								}
-							}
-						case 2:
-							if prop.format == .DOUBLE {
-								dur_s := (cast(^f64)prop.data)^
-								if dur_s > 0 {duration_ms = dur_s * 1000.0}
-							}
-						case 3:
-							if prop.format == .FLAG {
-								next_paused := (cast(^c.int)prop.data)^ != 0
-								if next_paused != paused {
-									paused = next_paused
-									if paused {osd_visible = true}
-									if osd_visible {osd_dirty = true}
-								}
-							}
-						case 4:
-							if prop.format == .DOUBLE {
-								cache_s := (cast(^f64)prop.data)^
-								if cache_s >= 0 &&
-								   !seek_pending.active &&
-								   timeline.seek_target_ms < 0 {
-									cache_end_ms = cache_s * 1000.0
-									if model.set_buffered_range(
-										   &timeline,
-										   timeline.position_ms,
-										   cache_end_ms,
-										   duration_ms,
-									   ) &&
-									   osd_visible {
-										osd_dirty = true
-									}
-								}
-							}
-						}
-					}
-				}
-			case .LOG_MESSAGE:
-				if ev.data != nil {
-					msg := cast(^MPV_Event_Log_Message)ev.data
-					txt := string(msg.text)
-					if !strings.contains(txt, "http") {
-						fmt.eprintf("[%s] %s", msg.prefix, txt)
-					}
-				}
-			case .CLIENT_MESSAGE:
-				if ev.data != nil {
-					cm := cast(^MPV_Event_Client_Message)ev.data
-					if cm.num_args > 0 && cm.args[0] != nil {
-						switch string(cm.args[0]) {
-						case "stop":
-							apply_action(mpv, .Stop, now, &osd_visible, &osd_dirty)
-						case "toggle":
-							apply_action(mpv, .Toggle, now, &osd_visible, &osd_dirty)
-						case "back":
-							apply_action(mpv, .Back, now, &osd_visible, &osd_dirty)
-						case "fwd":
-							apply_action(mpv, .Fwd, now, &osd_visible, &osd_dirty)
-						case "faster":
-							apply_action(mpv, .Faster, now, &osd_visible, &osd_dirty)
-						case "slower":
-							apply_action(mpv, .Slower, now, &osd_visible, &osd_dirty)
-						case "osd":
-							apply_action(mpv, .Osd, now, &osd_visible, &osd_dirty)
-						case "fs":
-							mpv_cmd(mpv, "cycle", "fullscreen")
-						case "wake", "click":
-							is_click := string(cm.args[0]) == "click"
-							if ov_ok {
-								mx, my, ow, oh: i64
-								_ = mpv_get_property(mpv, "mouse-pos/x", .INT64, &mx)
-								_ = mpv_get_property(mpv, "mouse-pos/y", .INT64, &my)
-								_ = mpv_get_property(mpv, "osd-width", .INT64, &ow)
-								_ = mpv_get_property(mpv, "osd-height", .INT64, &oh)
-								sx := ow > 0 ? f32(mx) * f32(ov.surface.w) / f32(ow) : f32(mx)
-								sy := oh > 0 ? f32(my) * f32(ov.surface.h) / f32(oh) : f32(my)
-								controls_pointer(ov.renderer, sx, sy, is_click, is_click)
-								if is_click {
-									controls_pointer(ov.renderer, sx, sy, false, false)
-								}
-							}
-							osd_visible = true
-							controls_until = now + PLAYER_CONTROLS_MS
-							osd_dirty = true
-							osd_static_dirty = true
-						}
-					}
-				}
-			case .PLAYBACK_RESTART:
-				if !loaded {
-					loaded = true
-					ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
-				}
-				if timeline.seek_target_ms >= 0 {
-					model.seek_done(&timeline)
-					final_ms = timeline.position_ms
-					cache_end_ms = 0
-					if osd_visible {osd_dirty = true}
-				}
-			case .FILE_LOADED:
-			case .SHUTDOWN:
-				return final_ms, false, ""
-			case .END_FILE:
-				if ev.data != nil {
-					ef := cast(^MPV_Event_End_File)ev.data
-					if ef.reason == .ERROR {
-						return final_ms, false, string(mpv_error_string(ef.error))
-					}
-					return final_ms, ef.reason == .EOF, ""
-				}
-				return final_ms, false, ""
+			was_loaded := loaded
+			mpv_handle_event(ev, &state, osd_visible)
+			if state.done {return state.final_ms, state.finished, state.err_msg}
+			if !was_loaded && loaded {
+				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
+			}
+			if state.show_osd {
+				osd_visible = true
+				state.show_osd = false
 			}
 		}
 
@@ -844,30 +671,30 @@ play_mpv_stream :: proc(
 			continue
 		}
 		apply_pending_seek(now)
-		if timeline.seek_target_ms >= 0 {cache_end_ms = 0}
+		if timeline.seek_target_ms >= 0 {state.cache_end_ms = 0}
 		if ov_ok {
 			if player_channel_avatar == nil && now >= next_avatar_sync_at {
 				next_avatar_sync_at = now + 500
 				if overlay_sync_avatar(&ov) && osd_visible {
-					osd_dirty = true
+					state.osd_dirty = true
 					osd_static_dirty = true
 				}
 			}
 			had_toast := toast_until != 0
 			expire_toast(now)
-			if had_toast && toast_until == 0 {osd_dirty = true}
+			if had_toast && toast_until == 0 {state.osd_dirty = true}
 			if osd_visible && !paused && !player_controls_visible() && now >= controls_until {
 				osd_visible = false
 				controls_until = 0
-				osd_dirty = true
+				state.osd_dirty = true
 			}
-			cur_sec := i64(final_ms / 1000.0)
+			cur_sec := i64(state.final_ms / 1000.0)
 			if osd_visible && cur_sec != last_osd_sec {
 				last_osd_sec = cur_sec
-				osd_dirty = true
+				state.osd_dirty = true
 			}
-			if osd_dirty {
-				osd_dirty = false
+			if state.osd_dirty {
+				state.osd_dirty = false
 				sdirty := osd_static_dirty
 				osd_static_dirty = false
 				push_leantube_osd(mpv, &ov, osd_visible, sdirty)
