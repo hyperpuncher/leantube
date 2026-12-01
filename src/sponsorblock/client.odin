@@ -5,6 +5,7 @@ import "../model"
 import "core:encoding/json"
 import "core:fmt"
 import "core:math"
+import "core:mem"
 
 Segment :: struct {
 	start_ms, end_ms, video_duration_ms: f64,
@@ -28,9 +29,11 @@ endpoint :: proc(id: string) -> string {
 }
 
 parse :: proc(data, id: string) -> (segments: [dynamic]Segment, valid: bool) {
-	value, error := json.parse(data)
+	arena: mem.Dynamic_Arena
+	mem.dynamic_arena_init(&arena)
+	defer mem.dynamic_arena_destroy(&arena)
+	value, error := json.parse(data, allocator = mem.dynamic_arena_allocator(&arena))
 	if error != .None {return nil, false}
-	defer json.destroy_value(value)
 	videos, root_valid := value.(json.Array)
 	if !root_valid {return nil, false}
 	for video in videos {
