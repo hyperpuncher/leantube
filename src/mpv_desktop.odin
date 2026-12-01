@@ -2,6 +2,7 @@
 package main
 
 import clay "../vendor/clay"
+import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
 import "core:c"
@@ -31,14 +32,15 @@ MPV_Format :: enum c.int {
 }
 
 MPV_Event_ID :: enum c.int {
-	NONE            = 0,
-	SHUTDOWN        = 1,
-	LOG_MESSAGE     = 2,
-	END_FILE        = 7,
-	FILE_LOADED     = 8,
-	CLIENT_MESSAGE  = 16,
-	VIDEO_RECONFIG  = 17,
-	PROPERTY_CHANGE = 22,
+	NONE             = 0,
+	SHUTDOWN         = 1,
+	LOG_MESSAGE      = 2,
+	END_FILE         = 7,
+	FILE_LOADED      = 8,
+	CLIENT_MESSAGE   = 16,
+	VIDEO_RECONFIG   = 17,
+	PLAYBACK_RESTART = 21,
+	PROPERTY_CHANGE  = 22,
 }
 
 MPV_Event_Property :: struct {
@@ -588,9 +590,9 @@ play_mpv_stream :: proc(
 		case .Toggle:
 			mpv_cmd(mpv, "cycle", "pause")
 		case .Back:
-			mpv_cmd(mpv, "seek", "-10")
+			queue_seek(-10000)
 		case .Fwd:
-			mpv_cmd(mpv, "seek", "10")
+			queue_seek(10000)
 		case .Faster:
 			rate = min(2.0, rate + 0.25)
 			_ = mpv_set_property_string(mpv, "speed", fmt.ctprintf("%.2f", rate))
@@ -659,18 +661,19 @@ play_mpv_stream :: proc(
 								if pos_s >= 0 {
 									final_ms = pos_s * 1000.0
 									timeline.position_ms = final_ms
-									if target := sb.skip_target(
-										sponsor_segments[:],
-										final_ms,
-										duration_ms,
-									); target > final_ms {
-										sb.mark_skipped(sponsor_segments[:], final_ms, target)
-										target_cstr := fmt.ctprintf("%.3f", target / 1000.0)
-										mpv_cmd(mpv, "seek", target_cstr, "absolute")
-										show_notice("Skipped sponsor")
-										osd_visible = true
-										controls_until = now + OSD_TIMEOUT_MS
-										osd_dirty = true
+									if !seek_pending.active && timeline.seek_target_ms < 0 {
+										if target := sb.skip_target(
+											sponsor_segments[:],
+											final_ms,
+											duration_ms,
+										); target > final_ms {
+											sb.mark_skipped(sponsor_segments[:], final_ms, target)
+											_ = seek_to(target)
+											show_notice("Skipped sponsor")
+											osd_visible = true
+											controls_until = now + OSD_TIMEOUT_MS
+											osd_dirty = true
+										}
 									}
 								}
 							}
@@ -736,6 +739,11 @@ play_mpv_stream :: proc(
 							osd_static_dirty = true
 						}
 					}
+				}
+			case .PLAYBACK_RESTART:
+				if timeline.seek_target_ms >= 0 {
+					model.seek_done(&timeline)
+					if osd_visible {osd_dirty = true}
 				}
 			case .FILE_LOADED:
 			case .SHUTDOWN:

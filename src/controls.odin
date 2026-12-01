@@ -410,6 +410,7 @@ player_controls_visible :: proc() -> bool {
 	return(
 		paused ||
 		!loaded ||
+		seek_pending.active ||
 		sdl.GetTicks() < controls_until ||
 		clay.PointerOver(clay.ID("controls")) ||
 		clay.PointerOver(clay.ID("player-header")) \
