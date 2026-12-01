@@ -2,7 +2,6 @@
 package main
 
 import clay "../vendor/clay"
-import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
 import "core:c"

@@ -43,7 +43,7 @@ begin_login :: proc(client: ^http.Client) -> (Device_Auth, bool) {
 	device: Device_Auth
 	success := false
 	defer if !success {free_device_auth(&device)}
-	if json.unmarshal(response.body[:], &device) != nil {return {}, false}
+	if !unmarshal_json(response.body[:], &device) {return {}, false}
 	if device.device_code == "" || device.user_code == "" || device.verification_url == "" {
 		return {}, false
 	}
@@ -70,7 +70,7 @@ poll_login :: proc(client: ^http.Client, device: Device_Auth) -> (Auth_Token, Au
 	if request_error != nil {return {}, .Failed, strings.clone("network")}
 	defer delete(response.body)
 	token: Auth_Token
-	authorized := json.unmarshal(response.body[:], &token) == nil && token.access_token != ""
+	authorized := unmarshal_json(response.body[:], &token) && token.access_token != ""
 	defer if !authorized {free_auth_token(&token)}
 	if authorized {
 		return token, .Authorized, ""
@@ -79,7 +79,7 @@ poll_login :: proc(client: ^http.Client, device: Device_Auth) -> (Auth_Token, Au
 		error:             string `json:"error"`,
 		error_description: string `json:"error_description"`,
 	}
-	_ = json.unmarshal(response.body[:], &error)
+	_ = unmarshal_json(response.body[:], &error)
 	defer {delete(error.error); delete(error.error_description)}
 	switch error.error {
 	case "authorization_pending":
@@ -120,8 +120,7 @@ refresh_auth :: proc(client: ^http.Client, token: ^Auth_Token) -> bool {
 	if response.status != 200 {return false}
 	refreshed: Auth_Token
 	defer free_auth_token(&refreshed)
-	if json.unmarshal(response.body[:], &refreshed) != nil ||
-	   refreshed.access_token == "" {return false}
+	if !unmarshal_json(response.body[:], &refreshed) || refreshed.access_token == "" {return false}
 	delete(token.access_token)
 	token.access_token = refreshed.access_token
 	refreshed.access_token = ""

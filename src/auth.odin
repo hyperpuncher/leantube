@@ -76,6 +76,13 @@ free_auth_token :: proc(token: ^Auth_Token) {
 	token^ = {}
 }
 
+// Odin dev-2026-12 allocates Unsupported_Type_Error.field on the unmarshal allocator.
+unmarshal_json :: proc(data: []u8, ptr: ^$T) -> bool {
+	err := json.unmarshal(data, ptr)
+	if e, ok := err.(json.Unsupported_Type_Error); ok {delete(e.field)}
+	return err == nil
+}
+
 load_auth :: proc() -> bool {
 	path := auth_path()
 	defer delete(path)
@@ -84,7 +91,7 @@ load_auth :: proc() -> bool {
 	defer delete(data)
 	store: Auth_Store
 	defer {for &token in store.accounts {free_auth_token(&token)}; delete(store.accounts)}
-	if json.unmarshal(data, &store) == nil && len(store.accounts) > 0 {
+	if unmarshal_json(data, &store) && len(store.accounts) > 0 {
 		if len(store.accounts) > MAX_ACCOUNTS {return false}
 		auth_accounts = make([dynamic]Auth_Token, 0, MAX_ACCOUNTS)
 		for &token in store.accounts {append(&auth_accounts, token); token = {}}
@@ -93,7 +100,7 @@ load_auth :: proc() -> bool {
 	}
 	token: Auth_Token
 	defer free_auth_token(&token)
-	if json.unmarshal(data, &token) != nil || token.access_token == "" {return false}
+	if !unmarshal_json(data, &token) || token.access_token == "" {return false}
 	auth_accounts = make([dynamic]Auth_Token, 0, MAX_ACCOUNTS)
 	append(&auth_accounts, token)
 	token = {}
