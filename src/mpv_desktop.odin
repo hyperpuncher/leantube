@@ -111,6 +111,7 @@ foreign libmpv {
 	mpv_wait_event :: proc(ctx: ^MPV_Handle, timeout: f64) -> ^MPV_Event ---
 	mpv_error_string :: proc(err: c.int) -> cstring ---
 	mpv_request_log_messages :: proc(ctx: ^MPV_Handle, min_level: cstring) -> c.int ---
+	mpv_stream_cb_add_ro :: proc(ctx: ^MPV_Handle, protocol: cstring, user_data: rawptr, open_fn: MPV_Stream_CB_Open_Ro_Fn) -> c.int ---
 }
 
 @(private)
@@ -161,7 +162,7 @@ pick_drm_rate :: proc(fps: f64) -> string {
 }
 
 @(private)
-probe_stream :: proc(url_cstr, ua_cstr: cstring) -> (fps: f64, is_pq: bool) {
+probe_stream :: proc(sources: ^MPV_Stream_Sources) -> (fps: f64, is_pq: bool) {
 	mpv := mpv_create()
 	if mpv == nil {return 0, false}
 	defer mpv_terminate_destroy(mpv)
@@ -170,11 +171,9 @@ probe_stream :: proc(url_cstr, ua_cstr: cstring) -> (fps: f64, is_pq: bool) {
 	_ = mpv_set_option_string(mpv, "vo", "null")
 	_ = mpv_set_option_string(mpv, "ao", "null")
 	_ = mpv_set_option_string(mpv, "pause", "yes")
-	if ua_cstr != nil {
-		_ = mpv_set_option_string(mpv, "user-agent", ua_cstr)
-	}
 	if mpv_initialize(mpv) < 0 {return 0, false}
-	mpv_cmd(mpv, "loadfile", url_cstr)
+	if mpv_stream_cb_add_ro(mpv, "leantube", sources, mpv_stream_open) < 0 {return 0, false}
+	mpv_cmd(mpv, "loadfile", "leantube://video")
 	loaded := false
 	for _ in 0 ..< 80 {
 		ev := mpv_wait_event(mpv, 0.05)
@@ -437,14 +436,17 @@ play_mpv_stream :: proc(
 	final_ms = start_ms
 	kms := os.exists(AMLOGIC_VPU_CARD)
 
-	url_cstr := strings.clone_to_cstring(stream.url)
-	defer delete(url_cstr)
-
 	ua_cstr: cstring
 	if stream.client == "android" {
 		ua_cstr = yt.ANDROID_AGENT
 	} else if stream.client == "visionos" {
 		ua_cstr = yt.VISIONOS_AGENT
+	}
+	// Sources must outlive mpv_terminate_destroy so close_fn finishes first.
+	sources := MPV_Stream_Sources {
+		video_url = stream.url,
+		audio_url = stream.audio_url,
+		ua        = ua_cstr,
 	}
 
 	disp_w, disp_h, disp_scale := display_native_size()
@@ -453,7 +455,7 @@ play_mpv_stream :: proc(
 	is_pq := false
 	if kms {
 		fps: f64
-		fps, is_pq = probe_stream(url_cstr, ua_cstr)
+		fps, is_pq = probe_stream(&sources)
 		drm_mode = fmt.caprintf("%dx%d@%s", disp_w, disp_h, pick_drm_rate(fps))
 		drm_mode_owned = true
 		run_chvt("7")
@@ -477,19 +479,13 @@ play_mpv_stream :: proc(
 	_ = mpv_set_option_string(mpv, "terminal", "no")
 	_ = mpv_set_option_string(mpv, "osd-level", "0")
 	_ = mpv_set_option_string(mpv, "cache", "yes")
+	_ = mpv_set_option_string(mpv, "cache-pause-initial", "yes")
+	_ = mpv_set_option_string(mpv, "cache-pause-wait", "3")
 	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", "150MiB")
-	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "20")
+	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "30")
 
-	if ua_cstr != nil {
-		_ = mpv_set_option_string(mpv, "user-agent", ua_cstr)
-	}
 	if stream.audio_url != "" {
-		// libmpv takes the path list, not the CLI-only audio-file alias.
-		audio_path, allocated := strings.replace_all(stream.audio_url, ":", "\\:")
-		defer if allocated {delete(audio_path)}
-		audio_cstr := strings.clone_to_cstring(audio_path)
-		defer delete(audio_cstr)
-		if err := mpv_set_option_string(mpv, "audio-files", audio_cstr); err < 0 {
+		if err := mpv_set_option_string(mpv, "audio-files", "leantube://audio"); err < 0 {
 			return final_ms, false, "Cannot attach the separate audio stream"
 		}
 	}
@@ -534,6 +530,9 @@ play_mpv_stream :: proc(
 	if err := mpv_initialize(mpv); err < 0 {
 		return final_ms, false, string(mpv_error_string(err))
 	}
+	if err := mpv_stream_cb_add_ro(mpv, "leantube", &sources, mpv_stream_open); err < 0 {
+		return final_ms, false, string(mpv_error_string(err))
+	}
 	_ = mpv_request_log_messages(mpv, "warn")
 	_ = mpv_observe_property(mpv, 1, "time-pos", .DOUBLE)
 	_ = mpv_observe_property(mpv, 2, "duration", .DOUBLE)
@@ -565,7 +564,7 @@ play_mpv_stream :: proc(
 	ov, ov_ok := overlay_begin(disp_w, disp_h, disp_scale)
 	defer if ov_ok {overlay_end(&ov)}
 
-	mpv_cmd(mpv, "loadfile", url_cstr)
+	mpv_cmd(mpv, "loadfile", "leantube://video")
 
 	evdev: Evdev_Set
 	if kms {evdev = evdev_open()}
@@ -620,6 +619,16 @@ play_mpv_stream :: proc(
 	for {
 		free_all(context.temp_allocator)
 		now := sdl.GetTicks()
+		if !kms {
+			// Keep Wayland xdg_wm_base pings answered while mpv owns the loop.
+			sdl_ev: sdl.Event
+			for sdl.PollEvent(&sdl_ev) {
+				if sdl_ev.type == .QUIT {
+					running = false
+					mpv_cmd(mpv, "stop")
+				}
+			}
+		}
 		if kms {
 			keys: [16]Evdev_Key
 			count := evdev_poll(&evdev, keys[:])
