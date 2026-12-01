@@ -485,7 +485,8 @@ play_mpv_stream :: proc(
 	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "30")
 
 	if stream.audio_url != "" {
-		if err := mpv_set_option_string(mpv, "audio-files", "leantube://audio"); err < 0 {
+		// audio-files is a colon-separated path list, so escape the scheme colon.
+		if err := mpv_set_option_string(mpv, "audio-files", "leantube\\://audio"); err < 0 {
 			return final_ms, false, "Cannot attach the separate audio stream"
 		}
 	}
