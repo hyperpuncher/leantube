@@ -4,8 +4,11 @@ set -euo pipefail
 profile=${1:-dev}
 device=${2:-odroid}
 case "$profile" in
-	dev|release) ;;
-	*) echo 'expected dev or release' >&2; exit 2 ;;
+dev | release) ;;
+*)
+	echo 'expected dev or release' >&2
+	exit 2
+	;;
 esac
 bin=build/linux-arm64/$profile/leantube
 [[ -x "$bin" ]] || {

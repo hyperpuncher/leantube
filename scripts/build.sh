@@ -4,10 +4,13 @@ set -euo pipefail
 umask 022
 mode=${1:-dev}
 case "$mode" in
-	dev) odin_flags=(-debug) ;;
-	release) odin_flags=(-o:speed) ;;
-	bench) odin_flags=(-o:speed -define:PLAYBACK_BENCH=true) ;;
-	*) printf 'usage: %s [dev|release|bench]\n' "$0" >&2; exit 2 ;;
+dev) odin_flags=(-debug) ;;
+release) odin_flags=(-o:speed) ;;
+bench) odin_flags=(-o:speed -define:PLAYBACK_BENCH=true) ;;
+*)
+	printf 'usage: %s [dev|release|bench]\n' "$0" >&2
+	exit 2
+	;;
 esac
 stage=build/webos/$mode/app
 work=build/webos/$mode/obj
@@ -54,8 +57,8 @@ for entry in text:vendor/webos-text/text.xml webos-foreign:vendor/webos-foreign/
 	done
 done
 cpu=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)
-read -r -a cflags <<< "$("$pkg" --cflags luna-service2 glib-2.0 wayland-client)"
-read -r -a libs <<< "$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
+read -r -a cflags <<<"$("$pkg" --cflags luna-service2 glib-2.0 wayland-client)"
+read -r -a libs <<<"$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
 # Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
 objects=()
 for source in src/native/bridge.c src/native/clay.c src/native/webos-shell-protocol.c \

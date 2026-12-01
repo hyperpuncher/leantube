@@ -16,7 +16,10 @@ release)
 	native_link_flags+=(-extra-linker-flags:-s)
 	cross_link_flags+=(-s)
 	;;
-*) echo 'expected dev or release' >&2; exit 2 ;;
+*)
+	echo 'expected dev or release' >&2
+	exit 2
+	;;
 esac
 out="build/linux-$arch/$profile/leantube"
 mkdir -p "$(dirname "$out")"

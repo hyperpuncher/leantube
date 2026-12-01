@@ -9,7 +9,10 @@ prefix="$WEBOS_TOOLCHAIN/platform/reader-ffmpeg"
 if [[ ! -d "$source_dir/.git" ]]; then
 	git clone --depth=1 --single-branch --no-tags --branch "$version" https://github.com/FFmpeg/FFmpeg.git "$source_dir"
 fi
-[[ $(git -C "$source_dir" rev-parse HEAD) == "$revision" ]] || { printf 'unexpected FFmpeg source revision\n' >&2; exit 1; }
+[[ $(git -C "$source_dir" rev-parse HEAD) == "$revision" ]] || {
+	printf 'unexpected FFmpeg source revision\n' >&2
+	exit 1
+}
 mkdir -p "$build_dir"
 # FFmpeg uses its upstream configure and make tasks, not CMake.
 (
