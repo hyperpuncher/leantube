@@ -85,6 +85,7 @@ search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}
 		return false
 	}
 	shift := mods & sdl.KMOD_SHIFT != {}
+	ctrl := mods & sdl.KMOD_CTRL != {}
 	command: edit.Command
 	switch code {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK, sdl.K_DOWN:
@@ -95,19 +96,24 @@ search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}
 			finish_search_input(window)
 		}
 	case sdl.K_BACKSPACE:
-		command = .Backspace
+		command = ctrl ? .Delete_Word_Left : .Backspace
 	case sdl.K_DELETE:
-		command = .Delete
+		command = ctrl ? .Delete_Word_Right : .Delete
 	case sdl.K_LEFT:
-		command = shift ? .Select_Left : .Left
+		command = ctrl ? (shift ? .Select_Word_Left : .Word_Left) : (shift ? .Select_Left : .Left)
 	case sdl.K_RIGHT:
-		command = shift ? .Select_Right : .Right
+		command =
+			ctrl ? (shift ? .Select_Word_Right : .Word_Right) : (shift ? .Select_Right : .Right)
 	case sdl.K_HOME:
 		command = shift ? .Select_Start : .Start
 	case sdl.K_END:
 		command = shift ? .Select_End : .End
 	case sdl.K_A:
-		if mods & sdl.KMOD_CTRL != {} {command = .Select_All}
+		if ctrl {command = .Select_All}
+	case sdl.K_Z:
+		if ctrl {command = shift ? .Redo : .Undo}
+	case sdl.K_Y:
+		if ctrl {command = .Redo}
 	}
 	if command != .None {
 		edit.update_time(&search_editor)
