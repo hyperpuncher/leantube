@@ -4,6 +4,7 @@ package http
 import "base:runtime"
 import "core:c"
 import "core:strings"
+import "core:sync"
 import curl "vendor:curl"
 
 Failure :: enum {
@@ -22,12 +23,36 @@ Response :: struct {
 	body:   [dynamic]u8,
 }
 
+@(private = "file")
+curl_global_mutex: sync.Mutex
+@(private = "file")
+curl_global_refs: int
+
+@(private = "file")
+retain_curl_global :: proc() -> curl.code {
+	sync.guard(&curl_global_mutex)
+	if curl_global_refs == 0 {
+		code := curl.global_init(c.long(curl.GLOBAL_DEFAULT))
+		if code != .E_OK {return code}
+	}
+	curl_global_refs += 1
+	return .E_OK
+}
+
+@(private = "file")
+release_curl_global :: proc() {
+	sync.guard(&curl_global_mutex)
+	if curl_global_refs == 0 {return}
+	curl_global_refs -= 1
+	if curl_global_refs == 0 {curl.global_cleanup()}
+}
+
 // Open before starting the network worker; close after joining it.
 // Each client belongs to one worker. Requests must stay off the UI thread.
 open :: proc(ca_file: string = "") -> (client: Client, error: Error) {
-	curl.global_init(c.long(curl.GLOBAL_DEFAULT)) or_return
+	retain_curl_global() or_return
 	client.handle = curl.easy_init()
-	if client.handle == nil {curl.global_cleanup(); return {}, curl.code.E_OUT_OF_MEMORY}
+	if client.handle == nil {release_curl_global(); return {}, curl.code.E_OUT_OF_MEMORY}
 	if ca_file != "" {client.ca_file = strings.clone_to_cstring(ca_file)}
 	return client, nil
 }
@@ -36,7 +61,7 @@ close :: proc(client: ^Client) {
 	if client.handle == nil {return}
 	curl.easy_cleanup(client.handle)
 	delete(client.ca_file)
-	curl.global_cleanup()
+	release_curl_global()
 	client^ = {}
 }
 
@@ -100,6 +125,7 @@ request :: proc(
 	curl.easy_setopt(handle, .TIMEOUT_MS, timeout_ms) or_return
 	curl.easy_setopt(handle, .URL, target) or_return
 	curl.easy_setopt(handle, .USERAGENT, cstring("leantube")) or_return
+	curl.easy_setopt(handle, .ACCEPT_ENCODING, cstring("")) or_return
 	curl.easy_setopt(handle, .WRITEFUNCTION, receive) or_return
 	curl.easy_setopt(handle, .WRITEDATA, rawptr(&response_body)) or_return
 	curl.easy_setopt(handle, .HTTPHEADER, list) or_return
