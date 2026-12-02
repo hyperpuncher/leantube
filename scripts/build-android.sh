@@ -13,7 +13,7 @@ dev | debug)
 release)
 	odin_flags=(-o:speed)
 	gradle_task="assembleRelease"
-	apk_src="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+	apk_src="android/app/build/outputs/apk/release/app-release.apk"
 	;;
 *)
 	printf 'usage: %s [dev|release]\n' "$0" >&2

@@ -22,8 +22,6 @@ Response :: struct {
 }
 
 @(private = "file")
-android_jvm: ^android.JavaVM
-@(private = "file")
 android_http_class: android.jclass
 @(private = "file")
 android_string_class: android.jclass
@@ -34,7 +32,9 @@ android_http_request_method: android.jmethodID
 // the app ClassLoader) before any native worker threads perform HTTP requests.
 init_android :: proc(env: ^android.JNIEnv) -> bool {
 	if env == nil {return false}
-	if env->GetJavaVM(&android_jvm) != android.JNI_OK || android_jvm == nil {return false}
+	vm: ^android.JavaVM
+	if env->GetJavaVM(&vm) != android.JNI_OK || vm == nil {return false}
+	android.jni_set_vm(vm)
 
 	http_cls := env->FindClass("org/hyperpuncher/leantube/LeanTubeHttp")
 	if http_cls == nil || env->ExceptionCheck() != 0 {
@@ -78,12 +78,11 @@ close_android :: proc(env: ^android.JNIEnv) {
 	android_http_class = nil
 	android_string_class = nil
 	android_http_request_method = nil
-	android_jvm = nil
 }
 
 open :: proc(ca_file: string = "") -> (client: Client, error: Error) {
 	_ = ca_file
-	if android_jvm == nil || android_http_class == nil || android_http_request_method == nil {
+	if android.jni_vm() == nil || android_http_class == nil || android_http_request_method == nil {
 		return {}, Failure.Not_Initialized
 	}
 	return Client{opened = true}, nil
@@ -91,22 +90,6 @@ open :: proc(ca_file: string = "") -> (client: Client, error: Error) {
 
 close :: proc(client: ^Client) {
 	client^ = {}
-}
-
-@(private = "file")
-jni_env_for_thread :: proc() -> (env: ^android.JNIEnv, attached: bool) {
-	if android_jvm == nil {return nil, false}
-	raw_env: rawptr
-	status := android_jvm->GetEnv(&raw_env, android.JNI_VERSION_1_6)
-	if status == android.JNI_OK {
-		return cast(^android.JNIEnv)raw_env, false
-	}
-	if status == android.JNI_EDETACHED {
-		if android_jvm->AttachCurrentThread(&env, nil) == android.JNI_OK && env != nil {
-			return env, true
-		}
-	}
-	return nil, false
 }
 
 request :: proc(
@@ -134,11 +117,8 @@ request :: proc(
 			}
 		}
 	}
-	env, attached := jni_env_for_thread()
+	env := android.jni_env()
 	if env == nil {return {}, Failure.Not_Initialized}
-	defer if attached {
-		_ = android_jvm->DetachCurrentThread()
-	}
 
 	url_cstr := strings.clone_to_cstring(url)
 	defer delete(url_cstr)
