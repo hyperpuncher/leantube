@@ -138,27 +138,28 @@ mpv_prop_str :: proc(mpv: ^MPV_Handle, name: cstring) -> string {
 	return strings.clone(string(s))
 }
 
+KMS_MODESET_HOLD_MS :: u64(4500)
+
 @(private)
-display_native_size :: proc() -> (w, h: i32, density: f32) {
+display_native_size :: proc() -> (w, h: i32, density: f32, refresh_hz: f32) {
 	if mode := sdl.GetDesktopDisplayMode(sdl.GetPrimaryDisplay());
 	   mode != nil && mode.w > 0 && mode.h > 0 {
 		d := mode.pixel_density > 0 ? mode.pixel_density : 1
-		return i32(math.round(f32(mode.w) * d)), i32(math.round(f32(mode.h) * d)), d
+		hz := mode.refresh_rate > 0 ? mode.refresh_rate : 60
+		return i32(math.round(f32(mode.w) * d)), i32(math.round(f32(mode.h) * d)), d, hz
 	}
-	return 1920, 1080, 1
+	return 1920, 1080, 1, 60
 }
 
 @(private)
-pick_drm_rate :: proc(fps: f64) -> string {
-	if fps <= 0 {return "60"}
-	if fps < 23.99 {return "23.98"}
-	if fps < 24.5 {return "24"}
-	if fps < 27.5 {return "25"}
-	if fps < 29.99 {return "29.97"}
-	if fps < 40.0 {return "30"}
-	if fps < 55.0 {return "50"}
-	if fps < 59.97 {return "59.94"}
-	return "60"
+pick_drm_rate :: proc(fps: f64) -> (label: string, hz: f64) {
+	if fps <= 0 {return "60", 60}
+	if fps < 23.99 {return "23.98", 23.976}
+	if fps < 24.5 {return "24", 24}
+	if fps < 27.5 {return "25", 25}
+	if fps < 40.0 {return "60", 60}
+	if fps < 55.0 {return "50", 50}
+	return "60", 60
 }
 
 @(private)
@@ -450,14 +451,23 @@ play_mpv_stream :: proc(
 		ua        = ua_cstr,
 	}
 
-	disp_w, disp_h, disp_scale := display_native_size()
+	disp_w, disp_h, disp_scale, disp_hz := display_native_size()
 	drm_mode: cstring = "preferred"
 	drm_mode_owned := false
 	is_pq := false
+	mode_switched := false
 	if kms {
-		fps: f64
-		fps, is_pq = probe_stream(&sources)
-		drm_mode = fmt.caprintf("%dx%d@%s", disp_w, disp_h, pick_drm_rate(fps))
+		fps := f64(stream.fps)
+		is_pq = stream.is_pq
+		// YouTube rounds 23.976 and 24.000 to integer 24; only probe <=25fps (or unknown).
+		if stream.fps <= 25 {
+			probed_fps, probed_pq := probe_stream(&sources)
+			if probed_fps > 0 {fps = probed_fps}
+			if probed_pq {is_pq = true}
+		}
+		rate_label, target_hz := pick_drm_rate(fps)
+		mode_switched = is_pq || math.abs(target_hz - f64(disp_hz)) > 0.5
+		drm_mode = fmt.caprintf("%dx%d@%s", disp_w, disp_h, rate_label)
 		drm_mode_owned = true
 		run_chvt("7")
 		time.sleep(60 * time.Millisecond)
@@ -506,6 +516,10 @@ play_mpv_stream :: proc(
 		_ = mpv_set_option_string(mpv, "gpu-hwdec-interop", "drmprime-overlay")
 		_ = mpv_set_option_string(mpv, "drm-device", AMLOGIC_VPU_CARD)
 		_ = mpv_set_option_string(mpv, "drm-mode", drm_mode)
+		_ = mpv_set_option_string(mpv, "force-window", "immediate")
+		if mode_switched {
+			_ = mpv_set_option_string(mpv, "pause", "yes")
+		}
 		_ = mpv_set_option_string(mpv, "ao", "alsa")
 		_ = mpv_set_option_string(mpv, "audio-device", AMLOGIC_HDMI_AUDIO)
 		_ = mpv_set_option_string(mpv, "audio-channels", "auto")
@@ -529,6 +543,7 @@ play_mpv_stream :: proc(
 	if err := mpv_initialize(mpv); err < 0 {
 		return final_ms, false, string(mpv_error_string(err))
 	}
+	sync_hold_until := (kms && mode_switched) ? sdl.GetTicks() + KMS_MODESET_HOLD_MS : 0
 	if err := mpv_stream_cb_add_ro(mpv, "leantube", &sources, mpv_stream_open); err < 0 {
 		return final_ms, false, string(mpv_error_string(err))
 	}
@@ -540,7 +555,7 @@ play_mpv_stream :: proc(
 
 	browsing = false
 	loaded = false
-	paused = false
+	paused = kms && mode_switched
 	rate = 1
 	stream_width = stream.width
 	stream_height = stream.height
@@ -565,7 +580,8 @@ play_mpv_stream :: proc(
 	defer evdev_close(&evdev)
 
 	state := MPV_Loop_State {
-		final_ms = start_pos_ms,
+		final_ms        = start_pos_ms,
+		sync_hold_until = sync_hold_until,
 	}
 	osd_visible := false
 	osd_static_dirty := false
@@ -646,6 +662,10 @@ play_mpv_stream :: proc(
 			case KEY_O, KEY_I, KEY_INFO:
 				if !k.repeat {action = .Osd}
 			}
+			if state.sync_hold_until != 0 &&
+			   (action == .Toggle || action == .Play || action == .Pause) {
+				state.sync_hold_until = 0
+			}
 			apply_action(mpv, action, now, &osd_visible, &state.osd_dirty)
 		}
 
@@ -665,6 +685,10 @@ play_mpv_stream :: proc(
 		}
 
 		now = sdl.GetTicks()
+		if state.sync_hold_until != 0 && loaded && now >= state.sync_hold_until {
+			state.sync_hold_until = 0
+			_ = mpv_set_property_string(mpv, "pause", "no")
+		}
 		if return_to_grid || browsing {
 			mpv_cmd(mpv, "stop")
 			continue

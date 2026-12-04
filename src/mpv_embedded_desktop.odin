@@ -39,13 +39,14 @@ MPV_OpenGL_FBO :: struct {
 MPV_RENDER_UPDATE_FRAME :: u64(1)
 
 MPV_Loop_State :: struct {
-	final_ms:     f64,
-	cache_end_ms: f64,
-	show_osd:     bool,
-	osd_dirty:    bool,
-	done:         bool,
-	finished:     bool,
-	err_msg:      string,
+	final_ms:        f64,
+	cache_end_ms:    f64,
+	sync_hold_until: u64,
+	show_osd:        bool,
+	osd_dirty:       bool,
+	done:            bool,
+	finished:        bool,
+	err_msg:         string,
 }
 
 mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: bool) {
@@ -87,8 +88,9 @@ mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: boo
 				next_paused := (cast(^c.int)prop.data)^ != 0
 				if next_paused != paused {
 					paused = next_paused
-					if paused {show_player_controls(); s.show_osd = true}
-					if controls_shown || paused {s.osd_dirty = true}
+					holding := s.sync_hold_until != 0
+					if paused && !holding {show_player_controls(); s.show_osd = true}
+					if controls_shown || (paused && !holding) {s.osd_dirty = true}
 				}
 			}
 		case 4:
