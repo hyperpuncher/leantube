@@ -24,6 +24,8 @@ player_selects_highest_supported_resolution_frame_rate_and_hdr :: proc(t: ^testi
 	testing.expect_value(t, stream.url, "https://media.example/hdr")
 	testing.expect_value(t, stream.audio_url, "https://media.example/original")
 	testing.expect(t, stream.width == 3840 && stream.height == 2160)
+	testing.expect_value(t, stream.fps, 60)
+	testing.expect_value(t, stream.is_pq, true)
 	testing.expect_value(t, stream.duration_ms, f64(123000))
 	// A more capable device is not limited to the tested TV's resolution.
 	larger, larger_error := parse_player(data, {{"av1", 7680, 4320, 60}})

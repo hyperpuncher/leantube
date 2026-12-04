@@ -85,7 +85,8 @@ parse_player :: proc(data: string, limits: []Video_Limit = nil) -> (stream: Stre
 												(hdr == best_hdr && bitrate > best_bitrate)))))
 			if !better {continue}
 			stream.url = string(url)
-			stream.width, stream.height = int(width), int(height)
+			stream.width, stream.height, stream.fps = int(width), int(height), int(fps)
+			stream.is_pq = transfer_name == "SMPTEST2084"
 			best_area, best_fps, best_hdr, best_bitrate = area, fps, hdr, bitrate
 		}
 	}

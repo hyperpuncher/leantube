@@ -23,6 +23,8 @@ Stream :: struct {
 	url:         string,
 	width:       int,
 	height:      int,
+	fps:         int,
+	is_pq:       bool,
 	audio_url:   string,
 	channel_id:  string,
 	title:       string,
