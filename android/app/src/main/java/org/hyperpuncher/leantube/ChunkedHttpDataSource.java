@@ -1,61 +1,135 @@
 package org.hyperpuncher.leantube;
 
 import android.net.Uri;
+import android.os.SystemClock;
+import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.HttpUtil;
 import androidx.media3.datasource.TransferListener;
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-// Splits open-ended HTTP reads into bounded Range requests (2 MiB) so YouTube's
-// CDN does not throttle progressive adaptive streams to sub-realtime bitrates.
+// Fetches bounded HTTP byte ranges into a reusable memory buffer so:
+// - adaptive CDN streams are not throttled like open-ended progressive GETs
+// - sockets close immediately after each range (no idle Recv-Q / zero-window stalls)
+// - resolved 302 redirect edges are reused across chunks until expiry or error
+// - stalled or truncated chunks fail within a total deadline and retry on TCP fallback
 @OptIn(markerClass = UnstableApi.class)
 final class ChunkedHttpDataSource implements DataSource {
-	private static final long CHUNK_BYTES = 2L * 1024L * 1024L;
+	private static final String TAG = "LeanTube";
+	private static final int INITIAL_CHUNK_BYTES = 256 * 1024;
+	private static final int CHUNK_BYTES = 1024 * 1024;
+	private static final long CHUNK_DEADLINE_MS = 15_000L;
+	private static final long REDIRECT_TTL_MS = 10L * 60L * 1000L;
+	private static final int MAX_ATTEMPTS = 3;
 
 	static final class Factory implements DataSource.Factory {
-		private final HttpDataSource.Factory upstreamFactory;
+		private final HttpDataSource.Factory primaryFactory;
+		@Nullable private final HttpDataSource.Factory fallbackFactory;
 
-		Factory(HttpDataSource.Factory upstreamFactory) {
-			this.upstreamFactory = upstreamFactory;
+		Factory(
+			HttpDataSource.Factory primaryFactory,
+			@Nullable HttpDataSource.Factory fallbackFactory
+		) {
+			this.primaryFactory = primaryFactory;
+			this.fallbackFactory = fallbackFactory;
 		}
 
 		@Override
 		public DataSource createDataSource() {
-			return new ChunkedHttpDataSource(upstreamFactory.createDataSource());
+			return new ChunkedHttpDataSource(primaryFactory, fallbackFactory);
 		}
 	}
 
-	private final HttpDataSource upstream;
-	@Nullable private DataSpec originalSpec;
-	private long nextPosition;
-	private long remaining;
-	private long totalLength;
-	private boolean chunkOpen;
+	private final HttpDataSource.Factory primaryFactory;
+	@Nullable private final HttpDataSource.Factory fallbackFactory;
+	private final List<TransferListener> transferListeners = new ArrayList<>(2);
+	@Nullable private HttpDataSource primary;
+	@Nullable private HttpDataSource fallback;
+	private boolean useFallback;
 
-	private ChunkedHttpDataSource(HttpDataSource upstream) {
-		this.upstream = upstream;
+	private final byte[] chunkBuf = new byte[CHUNK_BYTES];
+	private long chunkBase;
+	private int chunkLen;
+
+	@Nullable private DataSpec originalSpec;
+	@Nullable private Uri originUri;
+	@Nullable private Uri resolvedUri;
+	private long resolvedAtMs;
+	private long totalLength = C.LENGTH_UNSET;
+
+	@Nullable private Uri lastUri;
+	private Map<String, List<String>> lastResponseHeaders = Collections.emptyMap();
+
+	private long position;
+	private long remaining;
+
+	private ChunkedHttpDataSource(
+		HttpDataSource.Factory primaryFactory,
+		@Nullable HttpDataSource.Factory fallbackFactory
+	) {
+		this.primaryFactory = primaryFactory;
+		this.fallbackFactory = fallbackFactory;
 	}
 
 	@Override
 	public void addTransferListener(TransferListener transferListener) {
-		upstream.addTransferListener(transferListener);
+		if (transferListener == null) {
+			return;
+		}
+		transferListeners.add(transferListener);
+		if (primary != null) {
+			primary.addTransferListener(transferListener);
+		}
+		if (fallback != null) {
+			fallback.addTransferListener(transferListener);
+		}
 	}
 
 	@Override
 	public long open(DataSpec dataSpec) throws IOException {
 		close();
+		if (originUri == null || !originUri.equals(dataSpec.uri)) {
+			originUri = dataSpec.uri;
+			resolvedUri = null;
+			resolvedAtMs = 0L;
+			totalLength = C.LENGTH_UNSET;
+			chunkBase = 0L;
+			chunkLen = 0;
+			useFallback = false;
+			lastUri = dataSpec.uri;
+			lastResponseHeaders = Collections.emptyMap();
+		}
 		originalSpec = dataSpec;
-		nextPosition = dataSpec.position;
+		position = dataSpec.position;
 		remaining = dataSpec.length;
-		totalLength = C.LENGTH_UNSET;
-		openNextChunk();
+
+		if (totalLength != C.LENGTH_UNSET) {
+			if (position >= totalLength) {
+				remaining = 0L;
+				return 0L;
+			}
+			if (remaining == C.LENGTH_UNSET) {
+				remaining = totalLength - position;
+			}
+		}
+
+		// Reuse the in-memory chunk when probing or seeking within already-fetched bytes.
+		if (position < chunkBase || position >= chunkBase + chunkLen) {
+			fetchChunk(position == 0L ? INITIAL_CHUNK_BYTES : CHUNK_BYTES);
+		}
 		return remaining;
 	}
 
@@ -64,143 +138,293 @@ final class ChunkedHttpDataSource implements DataSource {
 		if (length == 0) {
 			return 0;
 		}
-		if (remaining == 0) {
+		if (remaining == 0L) {
 			return C.RESULT_END_OF_INPUT;
 		}
-		while (true) {
-			if (!chunkOpen) {
-				if (!openNextChunk()) {
-					return C.RESULT_END_OF_INPUT;
-				}
-			}
-			int read = upstream.read(buffer, offset, length);
-			if (read > 0) {
-				nextPosition += read;
-				if (remaining != C.LENGTH_UNSET) {
-					remaining -= read;
-				}
-				return read;
-			}
-			// Reached end of the current bounded chunk; advance to the next chunk if more remains.
-			closeChunk();
-			if (remaining == 0) {
-				return C.RESULT_END_OF_INPUT;
-			}
-			if (totalLength != C.LENGTH_UNSET && nextPosition >= totalLength) {
-				remaining = 0;
+		if (totalLength != C.LENGTH_UNSET && position >= totalLength) {
+			remaining = 0L;
+			return C.RESULT_END_OF_INPUT;
+		}
+		while (position < chunkBase || position >= chunkBase + chunkLen) {
+			if (!fetchChunk(CHUNK_BYTES)) {
 				return C.RESULT_END_OF_INPUT;
 			}
 		}
+		int chunkOffset = (int) (position - chunkBase);
+		int toCopy = Math.min(length, chunkLen - chunkOffset);
+		if (remaining != C.LENGTH_UNSET && toCopy > remaining) {
+			toCopy = (int) remaining;
+		}
+		System.arraycopy(chunkBuf, chunkOffset, buffer, offset, toCopy);
+		position += toCopy;
+		if (remaining != C.LENGTH_UNSET) {
+			remaining -= toCopy;
+		}
+		return toCopy;
 	}
 
 	@Nullable
 	@Override
 	public Uri getUri() {
-		return upstream.getUri();
+		return lastUri;
 	}
 
 	@Override
 	public Map<String, List<String>> getResponseHeaders() {
-		return upstream.getResponseHeaders();
+		return lastResponseHeaders;
 	}
 
 	@Override
-	public void close() throws IOException {
-		closeChunk();
+	public void close() {
 		originalSpec = null;
-		nextPosition = 0;
-		remaining = 0;
-		totalLength = C.LENGTH_UNSET;
+		position = 0L;
+		remaining = 0L;
 	}
 
-	private boolean openNextChunk() throws IOException {
+	private HttpDataSource getUpstream(boolean fallbackTransport) {
+		if (fallbackTransport && fallbackFactory != null) {
+			if (fallback == null) {
+				fallback = fallbackFactory.createDataSource();
+				attachListeners(fallback);
+			}
+			return fallback;
+		}
+		if (primary == null) {
+			primary = primaryFactory.createDataSource();
+			attachListeners(primary);
+		}
+		return primary;
+	}
+
+	private void attachListeners(HttpDataSource source) {
+		for (TransferListener listener : transferListeners) {
+			source.addTransferListener(listener);
+		}
+	}
+
+	private boolean fetchChunk(int maxChunkBytes) throws IOException {
 		if (originalSpec == null) {
 			return false;
 		}
-		if (totalLength != C.LENGTH_UNSET && nextPosition >= totalLength) {
-			remaining = 0;
+		if (totalLength != C.LENGTH_UNSET && position >= totalLength) {
+			remaining = 0L;
 			return false;
 		}
-		long chunkLength;
-		if (remaining == C.LENGTH_UNSET) {
-			chunkLength = CHUNK_BYTES;
-		} else if (remaining <= 0) {
-			return false;
-		} else {
-			chunkLength = Math.min(remaining, CHUNK_BYTES);
-		}
+
+		long want = remaining == C.LENGTH_UNSET ? maxChunkBytes : Math.min(remaining, maxChunkBytes);
 		if (totalLength != C.LENGTH_UNSET) {
-			chunkLength = Math.min(chunkLength, totalLength - nextPosition);
-			if (chunkLength <= 0) {
-				remaining = 0;
-				return false;
+			want = Math.min(want, totalLength - position);
+		}
+		if (want <= 0L) {
+			remaining = 0L;
+			return false;
+		}
+		int wantBytes = (int) want;
+		IOException lastError = null;
+		boolean tryFallback = useFallback;
+
+		for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+			if (Thread.currentThread().isInterrupted()) {
+				throw new InterruptedIOException("Chunk fetch interrupted");
+			}
+
+			long nowMs = SystemClock.elapsedRealtime();
+			boolean usingResolved = resolvedUri != null && (nowMs - resolvedAtMs) < REDIRECT_TTL_MS;
+			Uri targetUri = usingResolved ? resolvedUri : originalSpec.uri;
+			boolean fallbackNow = tryFallback && fallbackFactory != null;
+			HttpDataSource upstream = getUpstream(fallbackNow);
+
+			DataSpec chunkSpec = originalSpec.buildUpon()
+				.setUri(targetUri)
+				.setPosition(position)
+				.setLength(wantBytes)
+				.build();
+
+			long startedAtMs = SystemClock.elapsedRealtime();
+			try {
+				long opened = upstream.open(chunkSpec);
+				Map<String, List<String>> headers = upstream.getResponseHeaders();
+				Uri finalUri = upstream.getUri();
+				int bytesRead = 0;
+
+				if (opened != 0L) {
+					while (bytesRead < wantBytes) {
+						if (Thread.currentThread().isInterrupted()) {
+							throw new InterruptedIOException("Chunk read interrupted");
+						}
+						if (SystemClock.elapsedRealtime() - startedAtMs > CHUNK_DEADLINE_MS) {
+							throw new SocketTimeoutException("Chunk transfer deadline exceeded");
+						}
+						int n = upstream.read(chunkBuf, bytesRead, wantBytes - bytesRead);
+						if (n == C.RESULT_END_OF_INPUT) {
+							break;
+						}
+						if (n > 0) {
+							bytesRead += n;
+						}
+					}
+				}
+
+				String contentRange = getHeader(headers, "Content-Range");
+				long docSize = HttpUtil.getDocumentSize(contentRange);
+				if (docSize != C.LENGTH_UNSET) {
+					if (totalLength != C.LENGTH_UNSET && totalLength != docSize) {
+						throw new IOException("Mismatched Content-Range total");
+					}
+					totalLength = docSize;
+					if (remaining == C.LENGTH_UNSET) {
+						remaining = Math.max(0L, totalLength - position);
+					}
+					if (opened == 0L && position >= totalLength) {
+						remaining = 0L;
+						recordResponse(targetUri, finalUri, headers);
+						return false;
+					}
+					long expected = Math.min(wantBytes, Math.max(0L, totalLength - position));
+					if (!matchesRangeStart(contentRange, position) || bytesRead != expected) {
+						throw new IOException("Truncated range response");
+					}
+				} else {
+					if (opened != C.LENGTH_UNSET && bytesRead < Math.min(opened, wantBytes)) {
+						throw new IOException("Truncated chunk response");
+					}
+					if (bytesRead < wantBytes) {
+						totalLength = position + bytesRead;
+						if (remaining == C.LENGTH_UNSET) {
+							remaining = bytesRead;
+						}
+					}
+				}
+
+				recordResponse(targetUri, finalUri, headers);
+				if (fallbackNow) {
+					useFallback = true;
+				}
+				chunkBase = position;
+				chunkLen = bytesRead;
+				if (bytesRead == 0) {
+					remaining = 0L;
+					return false;
+				}
+				return true;
+			} catch (IOException e) {
+				if (isInterruptedError(e)) {
+					throw e;
+				}
+				lastError = e;
+				long elapsedMs = SystemClock.elapsedRealtime() - startedAtMs;
+				int statusCode = e instanceof HttpDataSource.InvalidResponseCodeException
+					? ((HttpDataSource.InvalidResponseCodeException) e).responseCode
+					: -1;
+				int reason = e instanceof DataSourceException
+					? ((DataSourceException) e).reason
+					: -1;
+				Log.w(
+					TAG,
+					"Chunk fetch retry=" + (attempt + 1)
+						+ " pos=" + position
+						+ " elapsedMs=" + elapsedMs
+						+ " status=" + statusCode
+						+ " reason=" + reason
+						+ " fallback=" + fallbackNow
+				);
+				resolvedUri = null;
+				resolvedAtMs = 0L;
+				if (usingResolved) {
+					continue;
+				}
+				if (!isRetryable(e)) {
+					throw e;
+				}
+				if (fallbackFactory != null) {
+					tryFallback = true;
+				}
+			} finally {
+				try {
+					upstream.close();
+				} catch (IOException ignored) {
+				}
 			}
 		}
 
-		DataSpec chunkSpec = originalSpec.buildUpon()
-			.setPosition(nextPosition)
-			.setLength(chunkLength)
-			.build();
-		long opened = upstream.open(chunkSpec);
-		chunkOpen = true;
+		if (lastError != null) {
+			throw lastError;
+		}
+		return false;
+	}
 
-		if (totalLength == C.LENGTH_UNSET) {
-			long parsedTotal = parseContentRangeTotal(upstream.getResponseHeaders());
-			if (parsedTotal != C.LENGTH_UNSET) {
-				totalLength = parsedTotal;
-				if (remaining == C.LENGTH_UNSET) {
-					remaining = Math.max(0L, totalLength - nextPosition);
-				}
-			} else if (opened != C.LENGTH_UNSET && opened < chunkLength) {
-				// Server returned fewer bytes than requested without Content-Range (end of stream).
-				totalLength = nextPosition + opened;
-				if (remaining == C.LENGTH_UNSET) {
-					remaining = opened;
-				}
+	private void recordResponse(
+		Uri targetUri,
+		@Nullable Uri finalUri,
+		@Nullable Map<String, List<String>> headers
+	) {
+		if (finalUri != null && "https".equalsIgnoreCase(finalUri.getScheme())) {
+			if (originalSpec != null && !finalUri.equals(originalSpec.uri)) {
+				resolvedUri = finalUri;
+				resolvedAtMs = SystemClock.elapsedRealtime();
 			}
+			lastUri = finalUri;
+		} else {
+			lastUri = targetUri;
+		}
+		lastResponseHeaders = headers != null ? headers : Collections.emptyMap();
+	}
+
+	private static boolean isInterruptedError(Throwable error) {
+		if (Thread.currentThread().isInterrupted()) {
+			return true;
+		}
+		for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+			if (cur instanceof InterruptedIOException || cur instanceof InterruptedException) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isRetryable(IOException error) {
+		if (error instanceof HttpDataSource.CleartextNotPermittedException) {
+			return false;
+		}
+		if (error instanceof HttpDataSource.InvalidResponseCodeException) {
+			int code = ((HttpDataSource.InvalidResponseCodeException) error).responseCode;
+			return code == 429 || code == 500 || code == 502 || code == 503 || code == 504;
 		}
 		return true;
 	}
 
-	private void closeChunk() throws IOException {
-		if (chunkOpen) {
-			chunkOpen = false;
-			upstream.close();
-		}
-	}
-
-	private static long parseContentRangeTotal(Map<String, List<String>> headers) {
+	@Nullable
+	private static String getHeader(@Nullable Map<String, List<String>> headers, String name) {
 		if (headers == null) {
-			return C.LENGTH_UNSET;
+			return null;
 		}
 		for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-			if (!"Content-Range".equalsIgnoreCase(entry.getKey())) {
-				continue;
-			}
-			List<String> values = entry.getValue();
-			if (values == null || values.isEmpty()) {
-				continue;
-			}
-			String value = values.get(0);
-			if (value == null) {
-				continue;
-			}
-			int slash = value.lastIndexOf('/');
-			if (slash < 0 || slash + 1 >= value.length()) {
-				continue;
-			}
-			String totalStr = value.substring(slash + 1).trim();
-			if ("*".equals(totalStr)) {
-				continue;
-			}
-			try {
-				long parsed = Long.parseLong(totalStr);
-				if (parsed > 0) {
-					return parsed;
+			if (name.equalsIgnoreCase(entry.getKey())) {
+				List<String> values = entry.getValue();
+				if (values != null && !values.isEmpty()) {
+					return values.get(0);
 				}
-			} catch (NumberFormatException ignored) {
 			}
 		}
-		return C.LENGTH_UNSET;
+		return null;
+	}
+
+	private static boolean matchesRangeStart(@Nullable String contentRange, long expectedStart) {
+		if (contentRange == null) {
+			return false;
+		}
+		String trimmed = contentRange.trim();
+		if (!trimmed.regionMatches(true, 0, "bytes ", 0, 6)) {
+			return false;
+		}
+		int dash = trimmed.indexOf('-', 6);
+		if (dash <= 6) {
+			return false;
+		}
+		try {
+			return Long.parseLong(trimmed.substring(6, dash).trim()) == expectedStart;
+		} catch (NumberFormatException ignored) {
+			return false;
+		}
 	}
 }

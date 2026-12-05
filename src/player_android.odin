@@ -218,7 +218,7 @@ report_android_history :: proc(finished: bool = false) {
 @(private = "file")
 recover_android_playback :: proc() -> bool {
 	now := sdl.GetTicks()
-	if android_position_s < 5 ||
+	if (android_position_s < 5 && android_recoveries >= 1) ||
 	   android_recoveries >= ANDROID_PLAYER_RECOVERIES ||
 	   (android_recovery_at > 0 && now - android_recovery_at < 30_000) {return false}
 	position_ms := android_position_s * 1000

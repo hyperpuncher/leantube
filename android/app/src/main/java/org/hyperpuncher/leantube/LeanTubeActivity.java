@@ -6,10 +6,13 @@ import android.graphics.PixelFormat;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.net.Uri;
+import android.net.http.HttpEngine;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.os.ext.SdkExtensions;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -20,7 +23,10 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
+import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import androidx.annotation.RequiresApi;
+import androidx.annotation.RequiresExtension;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
@@ -31,13 +37,22 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.HttpEngineDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.source.LoadEventInfo;
+import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
@@ -77,6 +92,10 @@ public class LeanTubeActivity extends SDLActivity {
 	private AspectRatioFrameLayout aspectFrame;
 	private SurfaceView videoSurface;
 	private ExoPlayer exoPlayer;
+	@Nullable private Object httpEngine;
+	@Nullable private ExecutorService httpExecutor;
+	@Nullable private ProgressiveMediaSource.Factory mediaSourceFactory;
+	private long bufferingStartedAtMs;
 
 	private int originalDisplayModeId = -1;
 	private float appliedFrameRate = 0f;
@@ -194,6 +213,15 @@ public class LeanTubeActivity extends SDLActivity {
 			exoPlayer.release();
 			exoPlayer = null;
 		}
+		if (httpEngine != null && hasHttpEngine()) {
+			HttpEngineSupport.shutdown(httpEngine);
+			httpEngine = null;
+		}
+		if (httpExecutor != null) {
+			httpExecutor.shutdown();
+			httpExecutor = null;
+		}
+		mediaSourceFactory = null;
 		super.onDestroy();
 	}
 
@@ -215,13 +243,32 @@ public class LeanTubeActivity extends SDLActivity {
 		exoPlayer.addListener(new Player.Listener() {
 			@Override
 			public void onPlaybackStateChanged(int playbackState) {
+				long nowMs = SystemClock.elapsedRealtime();
 				long flags = snapFlags & ~(FLAG_READY | FLAG_BUFFERING | FLAG_ENDED);
 				if (playbackState == Player.STATE_READY) {
 					flags |= FLAG_READY;
+					if (bufferingStartedAtMs > 0L) {
+						long waitMs = nowMs - bufferingStartedAtMs;
+						bufferingStartedAtMs = 0L;
+						if (waitMs >= 500L && exoPlayer != null) {
+							Log.i(
+								TAG,
+								"ExoPlayer ready after " + waitMs + "ms"
+									+ " pos=" + exoPlayer.getCurrentPosition()
+									+ " buf=" + exoPlayer.getBufferedPosition()
+							);
+						}
+					}
 				} else if (playbackState == Player.STATE_BUFFERING) {
 					flags |= FLAG_BUFFERING;
+					if (bufferingStartedAtMs == 0L) {
+						bufferingStartedAtMs = nowMs;
+					}
 				} else if (playbackState == Player.STATE_ENDED) {
 					flags |= FLAG_ENDED;
+					bufferingStartedAtMs = 0L;
+				} else {
+					bufferingStartedAtMs = 0L;
 				}
 				snapFlags = flags;
 				if (exoPlayer != null) {
@@ -270,12 +317,121 @@ public class LeanTubeActivity extends SDLActivity {
 
 			@Override
 			public void onPlayerError(PlaybackException error) {
-				Log.e(TAG, "ExoPlayer error code=" + error.errorCode);
+				Throwable cause = error.getCause();
+				String causeName = cause != null ? cause.getClass().getSimpleName() : "none";
+				Log.e(
+					TAG,
+					"ExoPlayer error code=" + error.errorCode
+						+ " name=" + error.getErrorCodeName()
+						+ " cause=" + causeName
+				);
 				snapFlags |= FLAG_ERROR;
 				safeWake();
 			}
 		});
+		exoPlayer.addAnalyticsListener(new AnalyticsListener() {
+			@Override
+			public void onLoadError(
+				EventTime eventTime,
+				LoadEventInfo loadEventInfo,
+				MediaLoadData mediaLoadData,
+				IOException error,
+				boolean wasCanceled
+			) {
+				int statusCode = error instanceof HttpDataSource.InvalidResponseCodeException
+					? ((HttpDataSource.InvalidResponseCodeException) error).responseCode
+					: -1;
+				int reason = error instanceof DataSourceException
+					? ((DataSourceException) error).reason
+					: -1;
+				Log.w(
+					TAG,
+					"ExoPlayer loadError trackType=" + mediaLoadData.trackType
+						+ " canceled=" + wasCanceled
+						+ " status=" + statusCode
+						+ " reason=" + reason
+				);
+			}
+		});
 		return exoPlayer;
+	}
+
+	private static boolean hasHttpEngine() {
+		return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+			&& SdkExtSupport.hasHttpEngine();
+	}
+
+	@RequiresApi(Build.VERSION_CODES.R)
+	private static final class SdkExtSupport {
+		static boolean hasHttpEngine() {
+			return SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 7;
+		}
+	}
+
+	private ProgressiveMediaSource.Factory ensureMediaSourceFactory() {
+		if (mediaSourceFactory != null) {
+			return mediaSourceFactory;
+		}
+		DefaultHttpDataSource.Factory tcpFactory = new DefaultHttpDataSource.Factory()
+			.setUserAgent("leantube")
+			.setAllowCrossProtocolRedirects(true)
+			.setConnectTimeoutMs(5000)
+			.setReadTimeoutMs(10000);
+
+		ChunkedHttpDataSource.Factory chunkedFactory;
+		if (hasHttpEngine()) {
+			try {
+				httpEngine = HttpEngineSupport.create(getApplicationContext());
+				httpExecutor = Executors.newCachedThreadPool(r -> {
+					Thread t = new Thread(r, "LeanTube-HTTP");
+					t.setDaemon(true);
+					return t;
+				});
+				HttpDataSource.Factory quicFactory = HttpEngineSupport.createFactory(httpEngine, httpExecutor);
+				chunkedFactory = new ChunkedHttpDataSource.Factory(quicFactory, tcpFactory);
+				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/3+HTTP/2) fallback=TCP");
+			} catch (Throwable t) {
+				httpEngine = null;
+				if (httpExecutor != null) {
+					httpExecutor.shutdown();
+					httpExecutor = null;
+				}
+				chunkedFactory = new ChunkedHttpDataSource.Factory(tcpFactory, null);
+				Log.w(TAG, "HttpEngine unavailable err=" + t.getClass().getSimpleName());
+			}
+		} else {
+			chunkedFactory = new ChunkedHttpDataSource.Factory(tcpFactory, null);
+			Log.i(TAG, "ExoPlayer HTTP transport=DefaultHttpDataSource(TCP)");
+		}
+		mediaSourceFactory = new ProgressiveMediaSource.Factory(chunkedFactory);
+		return mediaSourceFactory;
+	}
+
+	@RequiresExtension(extension = Build.VERSION_CODES.S, version = 7)
+	private static final class HttpEngineSupport {
+		static Object create(Context context) {
+			return new HttpEngine.Builder(context)
+				.setUserAgent("leantube")
+				.setEnableQuic(true)
+				.setEnableHttp2(true)
+				.setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISABLED, 0L)
+				.build();
+		}
+
+		static HttpDataSource.Factory createFactory(Object engine, ExecutorService executor) {
+			return new HttpEngineDataSource.Factory((HttpEngine) engine, executor)
+				.setUserAgent("leantube")
+				.setConnectionTimeoutMs(5000)
+				.setReadTimeoutMs(10000)
+				.setResetTimeoutOnRedirects(true);
+		}
+
+		static void shutdown(Object engine) {
+			try {
+				((HttpEngine) engine).shutdown();
+			} catch (Throwable ignored) {
+			}
+		}
 	}
 
 	private void updateFrameRateFromTracks(Tracks tracks) {
@@ -429,13 +585,8 @@ public class LeanTubeActivity extends SDLActivity {
 			}
 			getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-			DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
-				.setUserAgent("leantube")
-				.setAllowCrossProtocolRedirects(true)
-				.setConnectTimeoutMs(5000)
-				.setReadTimeoutMs(15000);
-			ChunkedHttpDataSource.Factory chunkedFactory = new ChunkedHttpDataSource.Factory(httpFactory);
-			ProgressiveMediaSource.Factory sourceFactory = new ProgressiveMediaSource.Factory(chunkedFactory);
+			bufferingStartedAtMs = SystemClock.elapsedRealtime();
+			ProgressiveMediaSource.Factory sourceFactory = ensureMediaSourceFactory();
 
 			MediaSource videoSource = sourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 			MediaSource finalSource;
