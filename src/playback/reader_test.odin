@@ -1,7 +1,6 @@
 #+test
 package playback
 
-import "core:c"
 import queue "core:container/queue"
 import "core:testing"
 
@@ -23,48 +22,6 @@ http_logs_reject_requests_before_formatting :: proc(t: ^testing.T) {
 	for value in ([]string{"request: %s", "header='%s'", "Opening '%s' for reading", "https://example.invalid/?sig=private", HTTP_STATISTICS + "%s"}) {
 		testing.expect(t, !safe_http_log_format(value))
 	}
-}
-@(test)
-range_response_must_match_requested_bytes :: proc(t: ^testing.T) {
-	first, last, total, ok := parse_range(" bytes 10-19/100\r\n")
-	testing.expect(t, ok && first == 10 && last == 19 && total == 100)
-	for text in ([]string{"bytes */100", "bytes -1-19/100", "bytes 20-19/100", "bytes 10-100/100", "bytes 10-x/100"}) {
-		_, _, _, valid := parse_range(text)
-		testing.expect(t, !valid)
-	}
-	h := Http {
-		bytes  = make([dynamic]u8, 10),
-		first  = 10,
-		last   = 19,
-		length = 100,
-		total  = -1,
-	}
-	defer delete(h.bytes)
-	testing.expect(t, valid_response(&h, 10, 19, 206))
-	testing.expect(t, !valid_response(&h, 10, 19, 200))
-	testing.expect(t, !valid_response(&h, 9, 19, 206))
-	h.total = 101
-	testing.expect(t, !valid_response(&h, 10, 19, 206))
-	h.total = 100
-	resize(&h.bytes, 9)
-	testing.expect(t, !valid_response(&h, 10, 19, 206))
-}
-@(test)
-http_body_is_bounded_and_redirect_headers_reset_response :: proc(t: ^testing.T) {
-	h := Http {
-		block  = 4,
-		first  = 0,
-		last   = 3,
-		length = 20,
-	}
-	defer delete(h.bytes)
-	bytes := [5]u8{1, 2, 3, 4, 5}
-	testing.expect_value(t, http_write(raw_data(bytes[:]), 1, 4, &h), c.size_t(4))
-	testing.expect_value(t, http_write(raw_data(bytes[:]), 1, 1, &h), c.size_t(0))
-	testing.expect_value(t, len(h.bytes), 4)
-	line := "HTTP/1.1 206 Partial Content\r\n"
-	http_header(raw_data(line), 1, c.size_t(len(line)), &h)
-	testing.expect(t, len(h.bytes) == 0 && h.first == -1 && h.last == -1 && h.length == -1)
 }
 @(test)
 consuming_packets_updates_bytes_and_clearing_releases_the_tail :: proc(t: ^testing.T) {

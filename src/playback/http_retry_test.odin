@@ -29,6 +29,45 @@ temporary_redirects_apply_to_one_range_not_the_whole_source :: proc(t: ^testing.
 	testing.expect(t, http_fetch(&h, 16))
 	testing.expect_value(t, string(h.bytes[:]), "ghijklmnopqrstuv")
 }
+@(test)
+cacheable_redirects_reuse_target_and_fall_back_on_error :: proc(t: ^testing.T) {
+	testing.expect(t, HTTP_TEST_SERVER != "")
+	if HTTP_TEST_SERVER == "" {return}
+	testing.expect_value(t, curl.global_init(c.long(curl.GLOBAL_DEFAULT)), curl.code.E_OK)
+	defer curl.global_cleanup()
+	{
+		s := State{}
+		h := Http {
+			cancel = {state = &s},
+			handle = curl.easy_init(),
+			url = fmt.aprintf("%s/redirect-cached", HTTP_TEST_SERVER),
+			mode = "curl-reuse",
+			block = 16,
+			total = -1,
+		}
+		defer http_close(&h)
+		testing.expect(t, http_fetch(&h, 0))
+		testing.expect_value(t, string(h.bytes[:]), "0123456789abcdef")
+		testing.expect(t, http_fetch(&h, 16))
+		testing.expect_value(t, string(h.bytes[:]), "ghijklmnopqrstuv")
+	}
+	{
+		s := State{}
+		h := Http {
+			cancel = {state = &s},
+			handle = curl.easy_init(),
+			url = fmt.aprintf("%s/redirect-stale", HTTP_TEST_SERVER),
+			mode = "curl-reuse",
+			block = 16,
+			total = -1,
+		}
+		defer http_close(&h)
+		testing.expect(t, http_fetch(&h, 0))
+		testing.expect_value(t, string(h.bytes[:]), "0123456789abcdef")
+		testing.expect(t, http_fetch(&h, 16))
+		testing.expect_value(t, string(h.bytes[:]), "ghijklmnopqrstuv")
+	}
+}
 // Run with just test-reader-http so the local failure fixture is present.
 @(test)
 interrupted_ranges_retry_once_without_returning_partial_bytes :: proc(t: ^testing.T) {

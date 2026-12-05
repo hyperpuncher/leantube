@@ -118,7 +118,18 @@ const server = Bun.serve({
 			});
 		}
 		if (
-			!["/once", "/always", "/timeout", "/redirect", "/target"].includes(path) ||
+			![
+				"/once",
+				"/always",
+				"/timeout",
+				"/redirect",
+				"/target",
+				"/redirect-cached",
+				"/target-cached",
+				"/redirect-stale",
+				"/target-stale",
+				"/target-fresh",
+			].includes(path) ||
 			!["bytes=0-15", "bytes=16-31"].includes(request.headers.get("range") ?? "")
 		)
 			return new Response(null, { status: 400 });
@@ -128,6 +139,28 @@ const server = Bun.serve({
 				status: 302,
 				headers: { Location: new URL("/target", request.url).href },
 			});
+		if (path === "/redirect-cached")
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: new URL("/target-cached", request.url).href,
+					"Cache-Control": "private, max-age=60",
+					Connection: "close",
+				},
+			});
+		if (path === "/redirect-stale") {
+			const next = counts[path] === 1 ? "/target-stale" : "/target-fresh";
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: new URL(next, request.url).href,
+					"Cache-Control": "private, max-age=60",
+					Connection: "close",
+				},
+			});
+		}
+		if (path === "/target-stale" && counts[path] >= 2)
+			return new Response(null, { status: 403 });
 		const offset = request.headers.get("range") === "bytes=16-31" ? 16 : 0;
 		const payload =
 			"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
@@ -166,6 +199,14 @@ try {
 		throw Error("range recovery exceeded its retry limit");
 	if (counts["/redirect"] !== 2 || counts["/target"] !== 2)
 		throw Error("a temporary redirect replaced the original range source");
+	if (counts["/redirect-cached"] !== 1 || counts["/target-cached"] !== 2)
+		throw Error("cacheable redirect was not reused across ranges");
+	if (
+		counts["/redirect-stale"] !== 2 ||
+		counts["/target-stale"] !== 2 ||
+		counts["/target-fresh"] !== 1
+	)
+		throw Error("stale cached redirect did not fall back to origin");
 } finally {
 	await server.stop(true);
 }
