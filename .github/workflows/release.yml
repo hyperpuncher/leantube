@@ -42,6 +42,7 @@ jobs:
                   pattern: leantube-*
                   path: build/assets
                   merge-multiple: true
+                  skip-decompress: true
 
             - uses: hyperpuncher/release-notes@v1
               id: notes
