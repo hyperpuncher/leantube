@@ -27,19 +27,20 @@ out="build/linux-$arch/$profile/leantube"
 mkdir -p "$(dirname "$out")"
 
 build_host_qr() {
-	mkdir -p build/host-qr
-	if [ ! -f build/host-qr/qrcodegen.a ] || [ vendor/qrcodegen/qrcodegen.c -nt build/host-qr/qrcodegen.a ]; then
+	local qr_dir="$1"
+	mkdir -p "$qr_dir"
+	if [ ! -f "$qr_dir/qrcodegen.a" ] || [ vendor/qrcodegen/qrcodegen.c -nt "$qr_dir/qrcodegen.a" ]; then
 		if command -v ccache >/dev/null 2>&1; then
-			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		else
-			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		fi
-		ar rcs build/host-qr/qrcodegen.a build/host-qr/qrcodegen.o
+		ar rcs "$qr_dir/qrcodegen.a" "$qr_dir/qrcodegen.o"
 	fi
 }
 
 if [ "$arch" = "amd64" ] && [ "$host_arch" = "x86_64" ]; then
-	build_host_qr
+	build_host_qr build/host-qr
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi
@@ -50,7 +51,7 @@ if [ "$arch" = "arm64" ] && [ -z "${SYSROOT:-}" ] && [ -z "${ARM64_SYSROOT:-}" ]
 		cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 		ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
 	fi
-	build_host_qr
+	build_host_qr build/arm64-qr
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi

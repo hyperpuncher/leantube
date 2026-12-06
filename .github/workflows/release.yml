@@ -39,7 +39,7 @@ jobs:
 
             - uses: actions/download-artifact@v8
               with:
-                  pattern: release-*
+                  pattern: leantube-*
                   path: build/assets
                   merge-multiple: true
 

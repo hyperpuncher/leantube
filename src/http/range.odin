@@ -225,7 +225,15 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 
 	curl.easy_reset(r.handle)
 	curl.easy_setopt(r.handle, .URL, target) or_return
-	curl.easy_setopt(r.handle, .HTTP_VERSION, version) or_return
+	if err := curl.easy_setopt(r.handle, .HTTP_VERSION, version); err != .E_OK {
+		if r.http3 && !r.strict_h3 {
+			r.http3 = false
+			version = c.long(curl.HTTP_VERSION_1_1)
+			curl.easy_setopt(r.handle, .HTTP_VERSION, version) or_return
+		} else {
+			return err
+		}
+	}
 	curl.easy_setopt(r.handle, .PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(r.handle, .FOLLOWLOCATION, c.long(1)) or_return
 	curl.easy_setopt(r.handle, .MAXREDIRS, c.long(5)) or_return

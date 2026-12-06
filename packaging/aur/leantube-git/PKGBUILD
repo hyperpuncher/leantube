@@ -10,7 +10,7 @@ depends=('curl' 'glibc' 'hicolor-icon-theme' 'mpv' 'sdl3' 'sdl3_image'
 	'sdl3_ttf' 'zlib')
 provides=("leantube=$pkgver")
 conflicts=('leantube')
-makedepends=('git' 'just' 'odin>=dev_2026_12')
+makedepends=('git' 'jq' 'just' 'odin>=dev_2026_12')
 options=('!debug')
 source=("leantube::git+$url.git#branch=main")
 sha256sums=('SKIP')

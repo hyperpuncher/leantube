@@ -44,13 +44,26 @@ test-reader-http:
 # Build the shared QR encoder for local login and UI tests.
 [private]
 host-qr:
-	mkdir -p build/host-qr
-	if command -v ccache >/dev/null 2>&1; then \
-		CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o; \
-	else \
-		cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o; \
+	#!/usr/bin/env bash
+	set -euo pipefail
+	qr_dir=build/host-qr
+	if [[ "$(uname -m)" == aarch64 ]]; then
+		qr_dir=build/arm64-qr
+		mkdir -p vendor/clay/linux-arm64
+		if [[ ! -f vendor/clay/linux-arm64/clay.a || vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]]; then
+			cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
+			ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
+		fi
 	fi
-	ar rcs build/host-qr/qrcodegen.a build/host-qr/qrcodegen.o
+	mkdir -p "$qr_dir"
+	if [[ ! -f "$qr_dir/qrcodegen.a" || vendor/qrcodegen/qrcodegen.c -nt "$qr_dir/qrcodegen.a" ]]; then
+		if command -v ccache >/dev/null 2>&1; then
+			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+		else
+			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+		fi
+		ar rcs "$qr_dir/qrcodegen.a" "$qr_dir/qrcodegen.o"
+	fi
 
 # Test deferred display metadata without a TV.
 test-native:

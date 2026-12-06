@@ -55,7 +55,7 @@ jobs:
             - name: install system packages
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends just libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev libcurl4-openssl-dev libmpv-dev libavformat-dev libavcodec-dev libavutil-dev ffmpeg desktop-file-utils shellcheck trash-cli
+                  sudo apt-get install -y --no-install-recommends just libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev libcurl4-openssl-dev libmpv-dev desktop-file-utils shellcheck trash-cli
                   bun install --frozen-lockfile
 
             - uses: laytan/setup-odin@v2
@@ -64,7 +64,7 @@ jobs:
                   release: dev-2026-12
 
             - name: check and test
-              run: just check test check-packaging
+              run: just check test-unit test-http test-ui test-native check-packaging
 
             - name: archive
               run: just bundle
@@ -84,14 +84,12 @@ jobs:
 
             - uses: actions/upload-artifact@v7
               with:
-                  name: release-linux-${{ matrix.arch }}
                   path: build/release/leantube-linux-${{ matrix.arch }}.tar.zst
                   archive: false
                   if-no-files-found: error
 
             - uses: actions/upload-artifact@v7
               with:
-                  name: release-deb-${{ matrix.deb_arch }}
                   path: build/release/leantube-linux-${{ matrix.deb_arch }}.deb
                   archive: false
                   if-no-files-found: error
@@ -105,7 +103,7 @@ jobs:
                 shell: bash
         steps:
             - name: install package tools and dependencies
-              run: pacman -Syu --noconfirm --needed clang git just curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib namcap desktop-file-utils zstd
+              run: pacman -Syu --noconfirm --needed clang git jq just curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib namcap desktop-file-utils zstd
 
             - uses: actions/checkout@v7
               with:
@@ -238,7 +236,6 @@ jobs:
 
             - uses: actions/upload-artifact@v7
               with:
-                  name: release-android
                   path: build/release/leantube-android.apk
                   archive: false
                   if-no-files-found: error
