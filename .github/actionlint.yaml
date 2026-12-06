@@ -1,4 +1,5 @@
-# This GitHub-hosted label is not yet in actionlint's runner list.
+# actionlint does not yet list these GitHub-hosted runners.
 self-hosted-runner:
     labels:
+        - ubuntu-26.04
         - ubuntu-26.04-arm

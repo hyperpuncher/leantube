@@ -8,6 +8,9 @@ export WEBOS_TOOLCHAIN
 export WEBOS_SDK="$WEBOS_TOOLCHAIN/sdk"
 export WEBOS_ODIN="$WEBOS_TOOLCHAIN/odin/odin"
 export WEBOS_PLATFORM="$WEBOS_TOOLCHAIN/platform"
+export ANDROID_NDK_VERSION="30.0.16248370"
+export ANDROID_PLATFORM_VERSION="37.0"
+export ANDROID_BUILD_TOOLS_VERSION="37.0.0"
 app_id=$(jq -r .id app/appinfo.json)
 app_main=$(jq -r .main app/appinfo.json)
 app_version=$(jq -r .version app/appinfo.json)

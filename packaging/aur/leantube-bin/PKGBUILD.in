@@ -6,8 +6,8 @@ pkgdesc='lightweight native YouTube client for TV and desktop'
 arch=('x86_64' 'aarch64')
 url='https://github.com/hyperpuncher/leantube'
 license=('MIT AND Zlib AND ISC AND OFL-1.1')
-depends=('curl' 'glibc' 'hicolor-icon-theme' 'mpv' 'openssl'
-	'sdl3' 'sdl3_image' 'sdl3_ttf' 'zlib')
+depends=('curl' 'glibc' 'hicolor-icon-theme' 'mpv' 'sdl3' 'sdl3_image'
+	'sdl3_ttf' 'zlib')
 provides=("leantube=$pkgver")
 conflicts=('leantube')
 options=('!strip' '!debug')

@@ -3,42 +3,50 @@ set -euo pipefail
 source scripts/env.sh
 
 ANDROID_SDK_DIR="${ANDROID_SDK_DIR:-$WEBOS_TOOLCHAIN/android-sdk}"
-ANDROID_NDK_VERSION="30.0.16248370"
-ANDROID_PLATFORM_VERSION="36"
-ANDROID_BUILD_TOOLS_VERSION="36.0.0"
 ANDROID_NDK_DIR="$ANDROID_SDK_DIR/ndk/$ANDROID_NDK_VERSION"
 ANDROID_PLATFORM_DIR="$WEBOS_TOOLCHAIN/android-platform"
 ANDROID_ABIS="${ANDROID_ABIS:-arm64-v8a armeabi-v7a}"
 
 mkdir -p "$ANDROID_SDK_DIR"
 
-android_cli=""
-if [[ -x /opt/android-sdk/cmdline-tools/latest/bin/android ]]; then
-	android_cli="/opt/android-sdk/cmdline-tools/latest/bin/android"
-elif command -v android >/dev/null 2>&1; then
-	android_cli="$(command -v android)"
-fi
+find_sdk_tool() {
+	local name="$1"
+	if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/cmdline-tools/latest/bin/$name" ]]; then
+		printf '%s\n' "$ANDROID_HOME/cmdline-tools/latest/bin/$name"
+	elif [[ -x "/opt/android-sdk/cmdline-tools/latest/bin/$name" ]]; then
+		printf '%s\n' "/opt/android-sdk/cmdline-tools/latest/bin/$name"
+	elif command -v "$name" >/dev/null 2>&1; then
+		command -v "$name"
+	fi
+}
+
+android_cli=$(find_sdk_tool android)
+sdkmanager_cli=$(find_sdk_tool sdkmanager)
 
 install_pkg() {
 	local pkg="$1"
-	local check_dir="$2"
-	if [[ -d "$ANDROID_SDK_DIR/$check_dir" ]]; then
+	if [[ -d "$ANDROID_SDK_DIR/$pkg" ]]; then
 		return 0
 	fi
-	if [[ -z "$android_cli" ]]; then
-		printf 'missing Android SDK package %s and no android CLI found\n' "$pkg" >&2
+	printf 'installing Android SDK package %s...\n' "$pkg"
+	if [[ -n "$android_cli" ]]; then
+		printf 'y\n%.0s' {1..5} | "$android_cli" --no-metrics sdk --sdk="$ANDROID_SDK_DIR" install "$pkg"
+	elif [[ -n "$sdkmanager_cli" ]]; then
+		local sdk_pkg="${pkg//\//;}"
+		printf 'y\n%.0s' {1..10} | "$sdkmanager_cli" --sdk_root="$ANDROID_SDK_DIR" --licenses >/dev/null
+		printf 'y\n%.0s' {1..5} | "$sdkmanager_cli" --sdk_root="$ANDROID_SDK_DIR" "$sdk_pkg"
+	else
+		printf 'missing Android SDK package %s and no android/sdkmanager CLI found\n' "$pkg" >&2
 		exit 1
 	fi
-	printf 'installing Android SDK package %s...\n' "$pkg"
-	yes | "$android_cli" --no-metrics sdk --sdk="$ANDROID_SDK_DIR" install "$pkg"
 }
 
-install_pkg "platforms/android-$ANDROID_PLATFORM_VERSION" "platforms/android-$ANDROID_PLATFORM_VERSION"
-install_pkg "build-tools/$ANDROID_BUILD_TOOLS_VERSION" "build-tools/$ANDROID_BUILD_TOOLS_VERSION"
-install_pkg "ndk/$ANDROID_NDK_VERSION" "ndk/$ANDROID_NDK_VERSION"
+install_pkg "platforms/android-$ANDROID_PLATFORM_VERSION"
+install_pkg "build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+install_pkg "ndk/$ANDROID_NDK_VERSION"
 
 if [[ ! -d "$WEBOS_TOOLCHAIN/src/SDL" || ! -d "$WEBOS_TOOLCHAIN/src/SDL_ttf" || ! -d "$WEBOS_TOOLCHAIN/src/SDL_image" ]]; then
-	printf 'SDL3 sources missing in %s/src; run just setup first\n' "$WEBOS_TOOLCHAIN" >&2
+	printf 'SDL3 sources missing in %s/src; run just setup-toolchain first\n' "$WEBOS_TOOLCHAIN" >&2
 	exit 1
 fi
 

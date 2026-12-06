@@ -1,66 +1,27 @@
 name: release
 
 on:
-    workflow_dispatch:
     push:
-        tags: ["v*"]
+        tags: ["v[0-9]*"]
 
 permissions:
     contents: read
 
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
 jobs:
     build:
-        runs-on: ubuntu-26.04-arm
-        timeout-minutes: 90
-        env:
-            LLVM_CONFIG: llvm-config-21
-            CXX: clang++-21
-        steps:
-            - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
-
-            - name: Check release tag
-              if: github.ref_type == 'tag'
-              run: test "$GITHUB_REF_NAME" = "v$(jq -r .version app/appinfo.json)"
-
-            - uses: oven-sh/setup-bun@v2
-
-            - name: Install build tools
-              run: |
-                  sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends clang-21 llvm-21-dev ccache meson libexpat1-dev trash-cli just
-                  bun install --frozen-lockfile
-
-            - name: Cache toolchain
-              id: toolchain
-              uses: actions/cache@v6
-              with:
-                  path: .cache/toolchain
-                  key: ubuntu-26.04-arm-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-*.sh', 'scripts/env.sh', 'scripts/platform/**', 'patches/*.patch') }}
-
-            - name: Build toolchain
-              if: steps.toolchain.outputs.cache-hit != 'true'
-              run: just setup
-
-            - name: Build app package
-              run: just build-package
-
-            - uses: actions/upload-artifact@v7
-              with:
-                  name: leantube-arm32
-                  path: |
-                      build/release/
-                      build/webos/release/app/appinfo.json
-                  if-no-files-found: error
+        uses: ./.github/workflows/build.yml
+        secrets: inherit
 
     release:
-        name: release
-        if: github.event_name == 'push' && github.ref_type == 'tag'
         needs: build
         runs-on: ubuntu-slim
         permissions:
             contents: write
+            actions: read
         env:
             GH_TOKEN: ${{ github.token }}
         steps:
@@ -73,18 +34,41 @@ jobs:
 
             - uses: actions/download-artifact@v8
               with:
-                  name: leantube-arm32
+                  name: webos-package
                   path: build
+
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: release-*
+                  path: build/assets
+                  merge-multiple: true
 
             - uses: hyperpuncher/release-notes@v1
               id: notes
 
-            - name: Publish release
+            - name: publish release
+              env:
+                  NOTES: ${{ steps.notes.outputs.path }}
               run: |
                   directory="build/release/${GITHUB_REF_NAME#v}"
-                  gh release create "$GITHUB_REF_NAME" "$directory"/*.ipk \
+                  gh release create "$GITHUB_REF_NAME" \
+                    "$directory"/*.ipk \
+                    build/assets/leantube-linux-x64.tar.zst \
+                    build/assets/leantube-linux-arm64.tar.zst \
+                    build/assets/leantube-linux-amd64.deb \
+                    build/assets/leantube-linux-arm64.deb \
+                    build/assets/leantube-android.apk \
+                    --repo "$GITHUB_REPOSITORY" \
                     --verify-tag --draft --title "$GITHUB_REF_NAME" \
-                    --notes-file "${{ steps.notes.outputs.path }}"
+                    --notes-file "$NOTES"
                   gh release view "$GITHUB_REF_NAME" --json assets | bun scripts/release.ts
                   gh release upload "$GITHUB_REF_NAME" "$directory/repo.json"
                   gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+    aur:
+        needs: release
+        uses: ./.github/workflows/aur.yml
+        with:
+            tag: ${{ github.ref_name }}
+        secrets:
+            AUR_KEY: ${{ secrets.AUR_KEY }}

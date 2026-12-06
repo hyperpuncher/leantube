@@ -29,7 +29,11 @@ mkdir -p "$(dirname "$out")"
 build_host_qr() {
 	mkdir -p build/host-qr
 	if [ ! -f build/host-qr/qrcodegen.a ] || [ vendor/qrcodegen/qrcodegen.c -nt build/host-qr/qrcodegen.a ]; then
-		CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+		if command -v ccache >/dev/null 2>&1; then
+			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+		else
+			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+		fi
 		ar rcs build/host-qr/qrcodegen.a build/host-qr/qrcodegen.o
 	fi
 }
@@ -83,6 +87,6 @@ clang "${cc_flags[@]}" -fuse-ld=lld "${cross_link_flags[@]}" \
 	"$clay_a" \
 	"$qr_a" \
 	-L"$SYSROOT/usr/lib" \
-	-lSDL3 -lSDL3_ttf -lSDL3_image -lcurl -lcrypto -lmpv -lm \
+	-lSDL3 -lSDL3_ttf -lSDL3_image -lcurl -lmpv -lm \
 	-o "$out"
 rm -f "${out}.o"

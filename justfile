@@ -17,9 +17,10 @@ check: host-qr
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
 	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32
-	if [[ -d .cache/toolchain/android-sdk/ndk/30.0.16248370 ]]; then \
-		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm64 -subtarget:android -minimum-os-version:29 -no-entry-point; \
-		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+	source scripts/env.sh; \
+	if [[ -d "$WEBOS_TOOLCHAIN/android-sdk/ndk/$ANDROID_NDK_VERSION" ]]; then \
+		ODIN_ANDROID_NDK="$WEBOS_TOOLCHAIN/android-sdk/ndk/$ANDROID_NDK_VERSION" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm64 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+		ODIN_ANDROID_NDK="$WEBOS_TOOLCHAIN/android-sdk/ndk/$ANDROID_NDK_VERSION" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32 -subtarget:android -minimum-os-version:29 -no-entry-point; \
 	fi
 	shopt -s globstar; shellcheck -x scripts/**/*.sh tests/**/*.sh
 	bun check
@@ -44,7 +45,11 @@ test-reader-http:
 [private]
 host-qr:
 	mkdir -p build/host-qr
-	CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+	if command -v ccache >/dev/null 2>&1; then \
+		CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o; \
+	else \
+		cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o; \
+	fi
 	ar rcs build/host-qr/qrcodegen.a build/host-qr/qrcodegen.o
 
 # Test deferred display metadata without a TV.
@@ -87,10 +92,14 @@ build platform="linux" profile="dev":
 bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh "build/release/leantube-linux-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}.tar.zst"
 
+test-packaging:
+	bash scripts/test-packaging.sh
+
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh scripts/install-webos.sh
+	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh scripts/install-webos.sh scripts/prepare-aur.sh scripts/test-packaging.sh
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/leantube-bin/PKGBUILD.in packaging/aur/leantube-git/PKGBUILD
 	desktop-file-validate app/linux/leantube.desktop
+	if command -v actionlint >/dev/null 2>&1; then actionlint; fi
 
 # Check native YouTube and SponsorBlock HTTPS on the B9 without opening an app.
 test-tv-http:

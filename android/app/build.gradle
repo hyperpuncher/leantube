@@ -6,15 +6,19 @@ def sdlJavaDir = file(project.findProperty('SDL_JAVA_DIR') ?: '../../.cache/tool
 def jniLibsDir = file(project.findProperty('JNI_LIBS_DIR') ?: '../../build/android/jniLibs')
 def appVersionName = project.findProperty('APP_VERSION_NAME') ?: '0.1.0'
 def appVersionCode = (project.findProperty('APP_VERSION_CODE') ?: '1') as int
+def opt = { name -> System.getenv(name) ?: project.findProperty(name) }
+def releaseKeystorePath = opt('ANDROID_KEYSTORE_PATH')
+def hasReleaseSigning = releaseKeystorePath != null && !releaseKeystorePath.toString().isEmpty()
 
 android {
 	namespace = "org.hyperpuncher.leantube"
-	compileSdk = 36
+	compileSdk = 37
+	buildToolsVersion = "37.0.0"
 
 	defaultConfig {
 		applicationId = "org.hyperpuncher.leantube"
 		minSdk = 29
-		targetSdk = 36
+		targetSdk = 37
 		versionCode = appVersionCode
 		versionName = appVersionName
 	}
@@ -31,11 +35,25 @@ android {
 		}
 	}
 
+	signingConfigs {
+		release {
+			enableV1Signing = false
+			enableV2Signing = true
+			enableV3Signing = true
+			if (hasReleaseSigning) {
+				storeFile = file(releaseKeystorePath)
+				storePassword = opt('ANDROID_KEYSTORE_PASSWORD')
+				keyAlias = opt('ANDROID_KEY_ALIAS')
+				keyPassword = opt('ANDROID_KEY_PASSWORD')
+			}
+		}
+	}
+
 	buildTypes {
 		release {
 			minifyEnabled = true
 			shrinkResources = true
-			signingConfig = signingConfigs.debug
+			signingConfig = hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
 			proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 		}
 	}

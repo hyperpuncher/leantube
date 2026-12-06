@@ -22,7 +22,6 @@ release)
 esac
 
 ANDROID_SDK_DIR="${ANDROID_SDK_DIR:-$WEBOS_TOOLCHAIN/android-sdk}"
-ANDROID_NDK_VERSION="30.0.16248370"
 ANDROID_NDK_DIR="$ANDROID_SDK_DIR/ndk/$ANDROID_NDK_VERSION"
 ANDROID_PLATFORM_DIR="$WEBOS_TOOLCHAIN/android-platform"
 ANDROID_ABIS="${ANDROID_ABIS:-arm64-v8a armeabi-v7a}"
@@ -34,11 +33,10 @@ fi
 
 export ODIN_ANDROID_NDK="$ANDROID_NDK_DIR"
 export ANDROID_HOME="$ANDROID_SDK_DIR"
-export ANDROID_SDK_ROOT="$ANDROID_SDK_DIR"
-if [[ -d /usr/lib/jvm/java-21-openjdk ]]; then
-	export JAVA_HOME="/usr/lib/jvm/java-21-openjdk"
-	export PATH="$JAVA_HOME/bin:$PATH"
-fi
+unset ANDROID_SDK_ROOT
+
+IFS=. read -r ver_major ver_minor ver_patch <<<"$app_version"
+app_version_code=$((10#$ver_major * 10000 + 10#$ver_minor * 100 + 10#$ver_patch))
 
 jni_root="$PWD/build/android/jniLibs"
 mkdir -p "$jni_root"
@@ -78,6 +76,9 @@ build_abi() {
 	cp -L -u "$lib_dir/libSDL3_image.so" "$out_abi/libSDL3_image.so"
 
 	local odin_bin="odin"
+	if ! command -v "$odin_bin" >/dev/null 2>&1; then
+		odin_bin="$WEBOS_ODIN"
+	fi
 	local abi_odin_flags=("${odin_flags[@]}")
 	if [[ "$abi" == armeabi-v7a ]]; then
 		# Android armeabi-v7a uses the softfp AAPCS ABI; stock Odin treats float
@@ -119,13 +120,15 @@ for pid in "${pids[@]}"; do
 	wait "$pid"
 done
 
-(
-	cd android
-	./gradlew "$gradle_task" \
-		-PSDL_JAVA_DIR="$WEBOS_TOOLCHAIN/src/SDL/android-project/app/src/main/java" \
-		-PJNI_LIBS_DIR="$jni_root" \
-		-PAPP_VERSION_NAME="$app_version"
-)
+if ! command -v gradle >/dev/null 2>&1; then
+	printf 'missing gradle; install Gradle 9.9+ first\n' >&2
+	exit 1
+fi
+gradle -p android "$gradle_task" \
+	-PSDL_JAVA_DIR="$WEBOS_TOOLCHAIN/src/SDL/android-project/app/src/main/java" \
+	-PJNI_LIBS_DIR="$jni_root" \
+	-PAPP_VERSION_NAME="$app_version" \
+	-PAPP_VERSION_CODE="$app_version_code"
 
 out_apk="build/leantube-android-$mode.apk"
 cp "$apk_src" "$out_apk"

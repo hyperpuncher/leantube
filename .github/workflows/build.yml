@@ -1,0 +1,244 @@
+name: build
+
+on:
+    workflow_call:
+        secrets:
+            ANDROID_KEYSTORE_BASE64:
+                required: false
+            ANDROID_KEYSTORE_PASSWORD:
+                required: false
+            ANDROID_KEY_ALIAS:
+                required: false
+            ANDROID_KEY_PASSWORD:
+                required: false
+    workflow_dispatch:
+    pull_request:
+    push:
+        branches: [main]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: build-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    linux:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x64
+                      deb_arch: amd64
+                      runner: ubuntu-26.04
+                    - arch: arm64
+                      deb_arch: arm64
+                      runner: ubuntu-26.04-arm
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: validate release tag
+              if: github.ref_type == 'tag'
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "expected a stable vX.Y.Z tag" >&2; exit 1; }
+                  test "$TAG" = "v$(jq -r .version app/appinfo.json)"
+
+            - uses: oven-sh/setup-bun@v2
+
+            - name: install system packages
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends just libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev libcurl4-openssl-dev libmpv-dev libavformat-dev libavcodec-dev libavutil-dev ffmpeg desktop-file-utils shellcheck trash-cli
+                  bun install --frozen-lockfile
+
+            - uses: laytan/setup-odin@v2
+              with:
+                  token: ${{ github.token }}
+                  release: dev-2026-12
+
+            - name: check and test
+              run: just check test check-packaging
+
+            - name: archive
+              run: just bundle
+
+            - name: package deb
+              run: |
+                  if [[ $GITHUB_REF == refs/tags/v* ]]; then
+                    version=${GITHUB_REF#refs/tags/v}
+                  else
+                    version="0.0.0~git.${GITHUB_SHA:0:12}"
+                  fi
+                  deb="build/release/leantube-linux-${{ matrix.deb_arch }}.deb"
+                  sh packaging/linux/deb.sh "$deb" "$version" "${{ matrix.deb_arch }}"
+                  dpkg-deb -I "$deb"
+                  sudo apt-get install -y --no-install-recommends "./$deb"
+                  test -x /usr/bin/leantube
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: release-linux-${{ matrix.arch }}
+                  path: build/release/leantube-linux-${{ matrix.arch }}.tar.zst
+                  archive: false
+                  if-no-files-found: error
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: release-deb-${{ matrix.deb_arch }}
+                  path: build/release/leantube-linux-${{ matrix.deb_arch }}.deb
+                  archive: false
+                  if-no-files-found: error
+
+    aur-check:
+        runs-on: ubuntu-26.04
+        container: archlinux:base-devel
+        timeout-minutes: 20
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: install package tools and dependencies
+              run: pacman -Syu --noconfirm --needed clang git just curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib namcap desktop-file-utils zstd
+
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: laytan/setup-odin@v2
+              with:
+                  token: ${{ github.token }}
+                  release: dev-2026-12
+
+            - name: install Odin
+              run: |
+                  root=$(odin root)
+                  mv "${root%/}" /opt/odin
+                  chmod -R a+rX /opt/odin
+                  ln -s /opt/odin/odin /usr/local/bin/odin
+
+            - name: build and check AUR packages
+              run: |
+                  useradd --create-home builder
+                  chown -R builder:builder "$GITHUB_WORKSPACE"
+                  runuser -u builder -- just bundle
+                  runuser -u builder -- just test-packaging
+
+    webos:
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 90
+        env:
+            LLVM_CONFIG: llvm-config-21
+            CXX: clang++-21
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: oven-sh/setup-bun@v2
+
+            - name: install build tools
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends clang-21 llvm-21-dev ccache meson libexpat1-dev trash-cli just
+                  bun install --frozen-lockfile
+
+            - name: cache toolchain
+              id: toolchain
+              uses: actions/cache@v6
+              with:
+                  path: .cache/toolchain
+                  key: ubuntu-26.04-arm-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-*.sh', 'scripts/env.sh', 'scripts/platform/**', 'patches/*.patch') }}
+
+            - name: build toolchain
+              if: steps.toolchain.outputs.cache-hit != 'true'
+              run: just setup
+
+            - name: build app package
+              run: just build-package
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: webos-package
+                  path: |
+                      build/release/
+                      build/webos/release/app/appinfo.json
+                  if-no-files-found: error
+
+    android:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 90
+        env:
+            LLVM_CONFIG: llvm-config-21
+            CXX: clang++-21
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: install build tools
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends clang-21 llvm-21-dev ccache cmake ninja-build just jq
+
+            - uses: actions/setup-java@v6
+              with:
+                  distribution: temurin
+                  java-version: "25"
+
+            - uses: gradle/actions/setup-gradle@v6
+              with:
+                  gradle-version: "9.9.3"
+
+            - uses: android-actions/setup-android@v4
+
+            - uses: laytan/setup-odin@v2
+              with:
+                  token: ${{ github.token }}
+                  release: dev-2026-12
+
+            - name: cache toolchain
+              id: toolchain
+              uses: actions/cache@v6
+              with:
+                  path: .cache/toolchain
+                  key: ubuntu-26.04-x64-android-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-toolchain.sh', 'scripts/setup-android.sh', 'scripts/env.sh', 'scripts/platform-android/**', 'patches/*.patch') }}
+
+            - name: build Android toolchain
+              if: steps.toolchain.outputs.cache-hit != 'true'
+              run: |
+                  just setup-toolchain
+                  just setup-android
+
+            - name: build APK
+              env:
+                  ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+              run: |
+                  if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+                    umask 077
+                    printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$RUNNER_TEMP/release.p12"
+                    trap 'shred -u "$RUNNER_TEMP/release.p12"' EXIT
+                    export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.p12"
+                  elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+                    echo "missing ANDROID_KEYSTORE_BASE64 secret for release tag" >&2
+                    exit 1
+                  fi
+                  just build android release
+                  mkdir -p build/release
+                  cp build/leantube-android-release.apk build/release/leantube-android.apk
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: release-android
+                  path: build/release/leantube-android.apk
+                  archive: false
+                  if-no-files-found: error
