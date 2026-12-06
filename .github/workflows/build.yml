@@ -205,8 +205,12 @@ jobs:
               id: toolchain
               uses: actions/cache@v6
               with:
-                  path: .cache/toolchain
-                  key: ubuntu-26.04-x64-android-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-toolchain.sh', 'scripts/setup-android.sh', 'scripts/env.sh', 'scripts/platform-android/**', 'patches/*.patch') }}
+                  path: |
+                      .cache/toolchain/odin
+                      .cache/toolchain/android-platform
+                      .cache/toolchain/android-sdk
+                      .cache/toolchain/src/SDL/android-project
+                  key: ubuntu-26.04-x64-android-v2-llvm21-${{ hashFiles('scripts/toolchain.sources', 'scripts/setup-toolchain.sh', 'scripts/setup-android.sh', 'scripts/env.sh', 'scripts/platform-android/**', 'patches/*.patch') }}
 
             - name: build Android toolchain
               if: steps.toolchain.outputs.cache-hit != 'true'
