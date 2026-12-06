@@ -13,13 +13,13 @@ default:
 
 # Type-check the local preview, UI tests, TV entry points, and shared code.
 check: host-qr
-	odin check src {{vet_flags}} -vet-packages={{project_packages}}
-	odin check src {{vet_flags}} -vet-packages={{project_packages}} -define:UI_TEST=true
-	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages={{project_packages}}
-	odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm32
+	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
+	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
+	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages:{{project_packages}}
+	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32
 	if [[ -d .cache/toolchain/android-sdk/ndk/30.0.16248370 ]]; then \
-		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm64 -subtarget:android -minimum-os-version:29 -no-entry-point; \
-		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages={{project_packages}} -target:linux_arm32 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm64 -subtarget:android -minimum-os-version:29 -no-entry-point; \
+		ODIN_ANDROID_NDK="$PWD/.cache/toolchain/android-sdk/ndk/30.0.16248370" odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32 -subtarget:android -minimum-os-version:29 -no-entry-point; \
 	fi
 	shopt -s globstar; shellcheck -x scripts/**/*.sh tests/**/*.sh
 	bun check
@@ -30,7 +30,7 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 test-unit: host-qr
-	odin test src -all-packages {{vet_flags}} -vet-packages={{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Check TLS safety and request recovery against a real local HTTPS server.
 test-http:
@@ -95,6 +95,12 @@ check-packaging:
 # Check native YouTube and SponsorBlock HTTPS on the B9 without opening an app.
 test-tv-http:
 	bash scripts/test-tv-http.sh
+
+# Rebuild the vendored x86_64 Linux Clay static archive when clay.h changes.
+clay:
+	mkdir -p build vendor/clay/linux
+	cc -std=c99 -march=x86-64 -mtune=generic -fPIC -O3 -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o build/clay.o
+	ar rcs vendor/clay/linux/clay.a build/clay.o
 
 fmt:
 	odinfmt src -w

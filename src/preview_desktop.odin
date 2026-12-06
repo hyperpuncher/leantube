@@ -38,11 +38,14 @@ main :: proc() {
 	when UI_TEST || DEV_SMOKE {
 		auth_directory = "build/dev"
 	} else {
-		if pref := sdl.GetPrefPath("hyperpuncher", "leantube"); pref != nil {
-			auth_directory = strings.trim_right(strings.clone(string(cstring(pref))), "/")
-			sdl.free(rawptr(pref))
-		} else {
-			auth_directory = "build/dev"
+		if base, err := os.user_config_dir(context.temp_allocator); err == nil && base != "" {
+			auth_directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
+		}
+		if auth_directory == "" {auth_directory = "build/dev"}
+		if base, err := os.user_cache_dir(context.temp_allocator); err == nil && base != "" {
+			cache_directory = strings.concatenate(
+				{strings.trim_right(base, "/"), "/leantube/images"},
+			)
 		}
 	}
 	window: ^sdl.Window

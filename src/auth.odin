@@ -3,6 +3,7 @@ package main
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 
 Auth_Token :: struct {
@@ -50,6 +51,9 @@ save_auth :: proc() -> bool {
 	data, error := json.marshal(store)
 	if error != nil {return false}
 	defer delete(data)
+	if dir := filepath.dir(path); dir != "" && dir != "." {
+		_ = os.make_directory_all(dir)
+	}
 	// Replace only after the private staging file has been written and closed.
 	temporary := strings.concatenate({path, ".new"})
 	defer delete(temporary)

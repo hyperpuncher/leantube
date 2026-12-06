@@ -30,10 +30,15 @@ Image_Loader :: struct {
 	directory: string,
 }
 image_loader: Image_Loader
+cache_directory: string
 
 start_image_loader :: proc() -> bool {
-	directory := auth_directory != "" ? auth_directory : app_directory
-	image_loader.directory = fmt.aprintf("%s/.cache/images", directory)
+	if cache_directory != "" {
+		image_loader.directory = strings.clone(cache_directory)
+	} else {
+		directory := auth_directory != "" ? auth_directory : app_directory
+		image_loader.directory = fmt.aprintf("%s/.cache/images", directory)
+	}
 	image_loader.cache = {
 		directory     = image_loader.directory,
 		maximum_bytes = IMAGE_CACHE_BYTES,

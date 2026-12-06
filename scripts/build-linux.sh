@@ -10,7 +10,9 @@ odin_flags=(-source-code-locations:filename)
 native_link_flags=(-no-rpath)
 cross_link_flags=()
 case "$profile" in
-dev) ;;
+dev)
+	odin_flags+=(-debug)
+	;;
 release)
 	odin_flags+=(-o:speed)
 	native_link_flags+=(-extra-linker-flags:-s)
@@ -24,8 +26,16 @@ esac
 out="build/linux-$arch/$profile/leantube"
 mkdir -p "$(dirname "$out")"
 
+build_host_qr() {
+	mkdir -p build/host-qr
+	if [ ! -f build/host-qr/qrcodegen.a ] || [ vendor/qrcodegen/qrcodegen.c -nt build/host-qr/qrcodegen.a ]; then
+		CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o build/host-qr/qrcodegen.o
+		ar rcs build/host-qr/qrcodegen.a build/host-qr/qrcodegen.o
+	fi
+}
+
 if [ "$arch" = "amd64" ] && [ "$host_arch" = "x86_64" ]; then
-	just host-qr
+	build_host_qr
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi
@@ -33,10 +43,10 @@ fi
 if [ "$arch" = "arm64" ] && [ -z "${SYSROOT:-}" ] && [ -z "${ARM64_SYSROOT:-}" ] && [ "$host_arch" = "aarch64" ]; then
 	mkdir -p vendor/clay/linux-arm64
 	if [ ! -f vendor/clay/linux-arm64/clay.a ] || [ vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]; then
-		cc -O2 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
+		cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 		ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
 	fi
-	just host-qr
+	build_host_qr
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
 fi
@@ -57,7 +67,7 @@ cc_flags=(--target=aarch64-unknown-linux-gnu "--sysroot=$SYSROOT" -isystem "$SYS
 
 clay_a="vendor/clay/linux-arm64/clay.a"
 if [ ! -f "$clay_a" ] || [ vendor/clay/clay.h -nt "$clay_a" ]; then
-	clang "${cc_flags[@]}" -O2 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
+	clang "${cc_flags[@]}" -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
 	ar rcs "$clay_a" vendor/clay/linux-arm64/clay.o
 fi
 
