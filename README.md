@@ -21,7 +21,7 @@ lightweight native YouTube client for webOS, Android TV, and Linux
 2. enter this repository URL:
 
     ```text
-    https://github.com/hyperpuncher/leantube/releases/latest/download/repo.json
+    https://leantube.app/webos
     ```
 
 3. select **Add repository**, then return to the app list.
