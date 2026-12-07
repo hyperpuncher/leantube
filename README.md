@@ -2,6 +2,10 @@
 
 lightweight native YouTube client for webOS, Android TV, and Linux
 
+![leantube subscriptions](.github/screenshots/subscriptions.webp)
+
+![leantube player](.github/screenshots/player.webp)
+
 ## built with
 
 - [odin](https://odin-lang.org/)

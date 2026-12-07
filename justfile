@@ -15,6 +15,7 @@ default:
 check: host-qr
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
+	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true
 	odin check src/playback -no-entry-point {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -target:linux_arm32
 	source scripts/env.sh; \
@@ -81,6 +82,10 @@ test-ui: host-qr
 # Run the same UI tests and save size-prefixed images in build/ui-test.
 screenshots: host-qr
 	bun scripts/ui.ts --screenshots
+
+# Render showcase screenshots from scripts/showcase.json into .github/screenshots.
+showcase *args: host-qr
+	bun scripts/showcase.ts {{args}}
 
 # Open a local Wayland UI preview.
 dev *args: host-qr

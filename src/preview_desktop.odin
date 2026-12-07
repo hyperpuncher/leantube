@@ -35,7 +35,7 @@ main :: proc() {
 	} else {
 		app_directory = "app"
 	}
-	when UI_TEST || DEV_SMOKE {
+	when UI_TEST || UI_SHOWCASE || DEV_SMOKE {
 		auth_directory = "build/dev"
 	} else {
 		if base, err := os.user_config_dir(context.temp_allocator); err == nil && base != "" {
@@ -58,10 +58,11 @@ main :: proc() {
 		sdl.Quit()
 	}
 	when !UI_TEST {
-		assert(sdl.SetHintWithPriority(sdl.HINT_VIDEO_DRIVER, "wayland", .OVERRIDE))
+		driver: cstring = UI_SHOWCASE ? "offscreen" : "wayland"
+		assert(sdl.SetHintWithPriority(sdl.HINT_VIDEO_DRIVER, driver, .OVERRIDE))
 		assert(sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2"))
 		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
-		assert(string(sdl.GetCurrentVideoDriver()) == "wayland")
+		assert(string(sdl.GetCurrentVideoDriver()) == string(driver))
 		is_tv := os.exists(AMLOGIC_VPU_CARD)
 		playback_limits = {
 			{codec = "vp9", width = 3840, height = 2160, fps = 60},
@@ -75,15 +76,17 @@ main :: proc() {
 			},
 		}
 		win_flags: sdl.WindowFlags =
-			is_tv ? {.FULLSCREEN, .HIGH_PIXEL_DENSITY} : {.RESIZABLE, .HIGH_PIXEL_DENSITY}
-		win_w: i32 = is_tv ? 1920 : 1280
-		win_h: i32 = is_tv ? 1080 : 720
+			UI_SHOWCASE ? {} : is_tv ? {.FULLSCREEN, .HIGH_PIXEL_DENSITY} : {.RESIZABLE, .HIGH_PIXEL_DENSITY}
+		win_w: i32 = UI_SHOWCASE || is_tv ? 1920 : 1280
+		win_h: i32 = UI_SHOWCASE || is_tv ? 1080 : 720
 		assert(
 			sdl.CreateWindowAndRenderer("LeanTube", win_w, win_h, win_flags, &window, &renderer),
 			string(sdl.GetError()),
 		)
-		_ = sdl.SetRenderVSync(renderer, 1)
-		if is_tv {_ = sdl.HideCursor()}
+		when !UI_SHOWCASE {
+			_ = sdl.SetRenderVSync(renderer, 1)
+			if is_tv {_ = sdl.HideCursor()}
+		}
 	} else {
 		width, height: i32 = 1920, 1080
 		if os.args[1] == "720p" {width, height = 1280, 720}
@@ -159,7 +162,9 @@ main :: proc() {
 	}
 	memory := open_clay()
 	defer delete(memory)
-	when UI_TEST {check_layout(renderer, surface)} else {
+	when UI_SHOWCASE {run_showcase(
+			renderer,
+		)} else when UI_TEST {check_layout(renderer, surface)} else {
 		if start_network() {
 			activate_navigation(signed_in ? .Subscriptions : .Home)
 		} else {

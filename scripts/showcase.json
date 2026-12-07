@@ -1,0 +1,111 @@
+{
+	"selected": 0,
+	"channels": {
+		"corridor": {
+			"id": "UCSpFnDQr88xCZ80N-X7t0nQ",
+			"name": "Corridor Crew",
+			"avatar": "https://yt3.googleusercontent.com/z0myIPI-E3Dd-4pQmTD-rsJ7GfiyQsu3z4G6BQsKjdBqn8lk_Wq887bW1NVuJDGFGJsQcCJE8-I=s240-c-k-c0x00ffffff-no-rj"
+		},
+		"prime": {
+			"id": "UCUyeluBRhGPCW4rPe_UvBZQ",
+			"name": "The PrimeTime",
+			"avatar": "https://yt3.googleusercontent.com/Eu_xR4JfLlrruwj1lrmfDiOpe8GARBs8M0hgQ6NsGhQ0qC8S-po9HEHw1W21sPN2BHO6EHXrSwM=s240-c-k-c0x00ffffff-no-rj"
+		},
+		"odin": {
+			"id": "UCUSck1dOH7VKmG4lRW7tZXg",
+			"name": "gingerBill",
+			"avatar": "https://yt3.googleusercontent.com/ytc/AIdro_k4_uKQBLSpEKMUkyhhgY1E_Cq2Z2oS2y9qdM3-ykSQwS8=s240-c-k-c0x00ffffff-no-rj"
+		},
+		"nic": {
+			"id": "UCz-yrxeZYIYdpEZgHGvIydA",
+			"name": "Nic Barker",
+			"avatar": "https://yt3.googleusercontent.com/RCBszLyhqVkeQQRjhjaZgdiNlJ9IGg1hBtD-h60pkYFYD8YRKL1_gPco6ll_Zi_nIW34hVwZ=s240-c-k-c0x00ffffff-no-rj"
+		}
+	},
+	"videos": [
+		{
+			"id": "gLkYVflG-0g",
+			"channel": "corridor",
+			"title": "I 3D-Printed an Instrument That PLAYS the WIND!",
+			"duration": "31:04",
+			"meta": "310K · 14 hours ago"
+		},
+		{
+			"id": "LB9xMieVSkQ",
+			"channel": "prime",
+			"title": "People are losing Everything",
+			"duration": "13:07",
+			"meta": "283K · 2 days ago",
+			"watched": 100
+		},
+		{
+			"id": "OC0j7A2hn3A",
+			"channel": "odin",
+			"title": "Odin Just Broke Its ABI (On Purpose)",
+			"duration": "34:50",
+			"meta": "58K · 3 days ago",
+			"watched": 62
+		},
+		{
+			"id": "P8yL0zkQ18E",
+			"channel": "corridor",
+			"title": "Directors React to Bad & Great CGi #2 (ft. Brad Bird)",
+			"duration": "25:17",
+			"meta": "976K · 1 week ago"
+		},
+		{
+			"id": "wP6heQGrJOQ",
+			"channel": "prime",
+			"title": "Python Owes Him Everything",
+			"duration": "31:17",
+			"meta": "157K · 1 week ago"
+		},
+		{
+			"id": "VW_NUH-6kv0",
+			"channel": "nic",
+			"title": "Memory Management, Explained Simply (Part 3)",
+			"duration": "35:46",
+			"meta": "27K · 1 month ago",
+			"watched": 35
+		},
+		{
+			"id": "7mYWbTgEGb8",
+			"channel": "nic",
+			"title": "Memory Management, Explained Simply (Part 2)",
+			"duration": "29:34",
+			"meta": "34K · 2 months ago",
+			"watched": 100
+		},
+		{
+			"id": "dLPAqXi9In0",
+			"channel": "odin",
+			"title": "Odin 1.0 Announcement",
+			"duration": "4:56",
+			"meta": "106K · 5 months ago",
+			"watched": 100
+		},
+		{
+			"id": "vpSkBV5vydg",
+			"channel": "nic",
+			"title": "UTF-8, Explained Simply",
+			"duration": "37:42",
+			"meta": "327K · 1 year ago"
+		}
+	],
+	"player": {
+		"channel": "corridor",
+		"title": "VFX Artists React to Bad & Great CGi 251",
+		"duration_ms": 1940000,
+		"position_s": 489,
+		"buffered_ahead_s": 260,
+		"rate": 1,
+		"width": 3840,
+		"height": 2160,
+		"sponsors": [
+			{
+				"start_ms": 559860,
+				"end_ms": 1290702
+			}
+		]
+	}
+}
