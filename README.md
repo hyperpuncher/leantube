@@ -49,6 +49,14 @@ download `leantube-linux-amd64.deb` or `leantube-linux-arm64.deb` from [releases
 sudo apt install ./leantube-linux-amd64.deb
 ```
 
+### fedora / rpm
+
+download `leantube-linux-x86_64.rpm` or `leantube-linux-aarch64.rpm` from [releases](https://github.com/hyperpuncher/leantube/releases/latest):
+
+```sh
+sudo dnf install ./leantube-linux-x86_64.rpm
+```
+
 ## documentation
 
 - [compatibility and build details](docs/compatibility.md)

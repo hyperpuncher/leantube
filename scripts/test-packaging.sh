@@ -35,7 +35,7 @@ for package in leantube-bin leantube-git; do
 	if [[ $report == *' E: '* ]]; then exit 1; fi
 	root="$directory/pkg/$package"
 	test -x "$root/usr/bin/leantube"
-	if ldd "$root/usr/bin/leantube" | grep -q 'not found'; then exit 1; fi
+	if grep -q 'not found' < <(ldd "$root/usr/bin/leantube"); then exit 1; fi
 	test -f "$root/usr/share/applications/leantube.desktop"
 	test -f "$root/usr/share/icons/hicolor/130x130/apps/leantube.png"
 	for license in LICENSE fonts.txt icons.txt qrcodegen.txt clay.txt; do

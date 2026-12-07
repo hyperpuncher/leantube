@@ -94,6 +94,62 @@ jobs:
                   archive: false
                   if-no-files-found: error
 
+    rpm:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x86_64
+                      runner: ubuntu-26.04
+                    - arch: aarch64
+                      runner: ubuntu-26.04-arm
+        runs-on: ${{ matrix.runner }}
+        container: fedora:latest
+        timeout-minutes: 30
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: install build tools and dependencies
+              run: dnf install -y clang gcc git jq just rpm-build redhat-rpm-config desktop-file-utils SDL3-devel SDL3_image-devel SDL3_ttf-devel libcurl-devel mpv-devel zlib-ng-compat-devel hicolor-icon-theme
+
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: laytan/setup-odin@v2
+              with:
+                  token: ${{ github.token }}
+                  release: dev-2026-12
+
+            - name: build and package rpm
+              run: |
+                  if [[ $GITHUB_REF == refs/tags/v* ]]; then
+                    version=${GITHUB_REF#refs/tags/v}
+                  else
+                    version="0.0.0~git.${GITHUB_SHA:0:12}"
+                  fi
+                  just build linux release
+                  rpm="build/release/leantube-linux-${{ matrix.arch }}.rpm"
+                  sh packaging/linux/rpm.sh "$rpm" "$version" "${{ matrix.arch }}"
+                  rpm -qip "$rpm"
+                  rpm -qlp "$rpm"
+                  requires=$(rpm -qpR "$rpm")
+                  printf '%s\n' "$requires"
+                  for lib in libSDL3.so.0 libSDL3_image.so.0 libSDL3_ttf.so.0 libmpv.so.2 libcurl.so.4; do
+                    grep -q "$lib" <<<"$requires"
+                  done
+                  dnf install -y "./$rpm"
+                  test -x /usr/bin/leantube
+                  desktop-file-validate /usr/share/applications/leantube.desktop
+                  if grep -q 'not found' < <(ldd /usr/bin/leantube); then exit 1; fi
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  path: build/release/leantube-linux-${{ matrix.arch }}.rpm
+                  archive: false
+                  if-no-files-found: error
+
     aur-check:
         runs-on: ubuntu-26.04
         container: archlinux:base-devel

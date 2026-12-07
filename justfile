@@ -110,6 +110,9 @@ build platform="linux" profile="dev":
 bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh "build/release/leantube-linux-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}.tar.zst"
 
+rpm version=app_version: (build "linux" "release")
+	sh packaging/linux/rpm.sh "build/release/leantube-linux-{{ if arch() == "aarch64" { "aarch64" } else { "x86_64" } }}.rpm" {{quote(version)}} "{{ if arch() == "aarch64" { "aarch64" } else { "x86_64" } }}"
+
 test-packaging:
 	bash scripts/test-packaging.sh
 

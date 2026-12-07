@@ -58,6 +58,8 @@ jobs:
                     build/assets/leantube-linux-arm64.tar.zst \
                     build/assets/leantube-linux-amd64.deb \
                     build/assets/leantube-linux-arm64.deb \
+                    build/assets/leantube-linux-x86_64.rpm \
+                    build/assets/leantube-linux-aarch64.rpm \
                     build/assets/leantube-android.apk \
                     --repo "$GITHUB_REPOSITORY" \
                     --verify-tag --draft --title "$GITHUB_REF_NAME" \
