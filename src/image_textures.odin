@@ -76,8 +76,16 @@ close_image_textures :: proc() {
 }
 
 card_image_source :: proc(video: model.Video, avatar: bool) -> string {
+	if model.video_is_channel(video) {
+		if !avatar {return ""}
+		return video.avatar_url != "" ? video.avatar_url : video.browse_id
+	}
 	if avatar {return video.avatar_url != "" ? video.avatar_url : model.video_channel_id(video)}
 	return video.thumbnail_url != "" ? video.thumbnail_url : video.id
+}
+
+card_avatar_target :: proc(video: model.Video) -> i32 {
+	return model.video_is_channel(video) ? 2 * CHANNEL_CARD_AVATAR_SIZE : 2 * CARD_AVATAR_SIZE
 }
 
 preserve_catalog_images :: proc() {
@@ -113,7 +121,7 @@ preserve_catalog_images :: proc() {
 		}
 		if index >= 0 && index < len(card_avatars) {
 			retain_image_texture(
-				image_key(card_image_source(video, true), 2 * CARD_AVATAR_SIZE),
+				image_key(card_image_source(video, true), card_avatar_target(video)),
 				card_avatars[index],
 			)
 		}
@@ -167,7 +175,7 @@ queue_catalog_images :: proc(first_cover: int) {
 					card_image_source(video, avatar),
 					slot,
 					index,
-					avatar ? 2 * CARD_AVATAR_SIZE : 0,
+					avatar ? card_avatar_target(video) : 0,
 				),
 			)
 		}

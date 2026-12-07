@@ -61,6 +61,7 @@ controls_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, activate: boo
 			card_press.active = false
 		}
 		if card_menu {card_menu_pointer(activate); return}
+		if settings_open {settings_pointer(activate); return}
 		if account_menu {
 			if clay.PointerOver(clay.ID("account")) {
 				if activate {account_menu = false; dirty = true}
@@ -94,7 +95,8 @@ controls_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, activate: boo
 			}
 			return
 		}
-		for item in Navigation {
+		rail_buf: [len(Navigation)]Navigation
+		for item in config_visible_rail(&rail_buf) {
 			if clay.PointerOver(clay.ID("navigation-item", u32(item))) {
 				if activate {
 					rail_focus = true
@@ -130,15 +132,27 @@ controls_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, activate: boo
 				channel_focus = false
 				if activate {
 					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
-					begin_card_press(true, sdl.GetTicks())
+					if model.video_is_channel(video) {
+						open_selected()
+					} else {
+						begin_card_press(true, sdl.GetTicks())
+					}
 				}
 				break
 			}
 		}
 		return
 	}
+	if quality_menu {
+		quality_menu_pointer(renderer, activate)
+		return
+	}
 	if activate {
 		if clay.PointerOver(clay.ID("player-channel")) {open_player_channel(); return}
+		if clay.PointerOver(clay.ID("quality")) {
+			open_quality_menu()
+			return
+		}
 		if duration_ms > 0 && timeline_hovered() {
 			box := clay.GetElementData(clay.ID("timeline")).boundingBox
 			if box.width > 0 {
@@ -387,15 +401,33 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 				}
 			}
 			// Reserve the quality slot before the media service reports it.
-			if clay.UI()(
+			quality_hovered := clay.PointerOver(clay.ID("quality"))
+			selectable := len(player_qualities) > 1
+			quality_bg :=
+				quality_menu || (selectable && quality_hovered) ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
+			if clay.UI(clay.ID("quality"))(
 			{
 				layout = {
-					sizing = {width = clay.SizingFixed(scaled(64))},
-					childAlignment = {x = .Right, y = .Center},
+					sizing = {
+						width = clay.SizingFit({min = scaled(76)}),
+						height = clay.SizingFixed(scaled(STEPPER_BUTTON + 2 * STEPPER_INSET)),
+					},
+					padding = padding(14, 14, 0, 0),
+					childAlignment = {x = .Center, y = .Center},
 				},
+				backgroundColor = quality_bg,
+				cornerRadius = clay.CornerRadiusAll(scaled(STEPPER_BUTTON / 2 + STEPPER_INSET)),
 			},
-			) {if quality != "" {digits_label(quality, COLOR_MUTED)}}
+			) {
+				if quality != "" {
+					digits_label(
+						quality,
+						quality_menu || (selectable && quality_hovered) ? COLOR_TEXT : COLOR_MUTED,
+					)
+				}
+			}
 		}
+		if quality_menu {quality_menu_layout()}
 	}
 }
 
@@ -410,6 +442,7 @@ player_controls_visible :: proc() -> bool {
 	return(
 		paused ||
 		!loaded ||
+		quality_menu ||
 		seek_pending.active ||
 		sdl.GetTicks() < controls_until ||
 		clay.PointerOver(clay.ID("controls")) ||

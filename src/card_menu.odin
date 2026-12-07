@@ -15,6 +15,7 @@ card_press: struct {
 }
 card_menu: bool
 card_menu_selected: int
+card_menu_focus_pending: bool
 card_menu_actions: [dynamic]model.Card_Action
 card_menu_waiting: bool
 card_menu_revision: int
@@ -29,12 +30,14 @@ can_press_card :: proc() -> bool {
 		!channel_focus &&
 		!search_editing &&
 		!account_menu &&
+		!settings_open &&
 		!login_screen &&
 		!card_menu &&
 		!card_menu_waiting &&
 		card_action_done_until == 0 &&
 		selected >= 0 &&
-		selected < len(catalog.videos) \
+		selected < len(catalog.videos) &&
+		!model.video_is_channel(catalog.videos[selected]) \
 	)
 }
 
@@ -158,6 +161,7 @@ open_card_menu :: proc() {
 	card_action_cover = catalog.videos[selected].cover_index
 	card_menu = true
 	card_menu_selected = 0
+	card_menu_focus_pending = true
 	if len(card_menu_actions) == 1 && card_menu_actions[0].kind == .Menu {
 		activate_card_action()
 	} else {prepare_watch_later()}
@@ -225,8 +229,10 @@ card_menu_key :: proc(code: sdl.Keycode) {
 	switch code {
 	case sdl.K_UP:
 		card_menu_selected = max(0, card_menu_selected - 1)
+		card_menu_focus_pending = true
 	case sdl.K_DOWN:
 		card_menu_selected = min(len(card_menu_actions) - 1, card_menu_selected + 1)
+		card_menu_focus_pending = true
 	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
 		activate_card_action()
 	}

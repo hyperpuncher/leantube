@@ -6,6 +6,7 @@ import sdl "vendor:sdl3"
 
 key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {}) {
 	if card_menu {card_menu_key(code); return}
+	if settings_open {settings_key(code); return}
 	if account_menu {
 		add := len(auth_accounts) < MAX_ACCOUNTS
 		last := len(auth_accounts) + int(add)
@@ -66,10 +67,13 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			selected = model.grid_move(selected, len(catalog.videos), 0, 1, grid_columns)
 		}
 	} else {
+		if quality_menu {quality_menu_key(code); return}
 		show_player_controls()
 		switch code {
 		case sdl.K_ESCAPE, sdl.K_AC_BACK:
 			return_to_grid = true
+		case sdl.K_M, sdl.K_MENU, sdl.K_APPLICATION:
+			open_quality_menu()
 		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
 			_ = player_pause(!paused)
 		case sdl.K_MEDIA_PLAY_PAUSE:

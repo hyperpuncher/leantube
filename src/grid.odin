@@ -43,6 +43,17 @@ labels_build :: proc(metrics: Grid_Metrics) {
 	resize(&card_labels, len(textures))
 	for video in catalog.videos {
 		if video.cover_index < first_cover {continue}
+		if model.video_is_channel(video) {
+			text_w := max(f32(0), width - scaled(CHANNEL_CARD_AVATAR_SIZE + 16))
+			title, title_owned := fit_text(fonts[.Small], video.title, c.int(text_w))
+			meta, meta_owned := fit_text(fonts[.Caption], video.meta, c.int(text_w))
+			card_labels[video.cover_index] = {
+				title       = title_owned ? title : strings.clone(title),
+				meta        = meta_owned ? meta : strings.clone(meta),
+				title_lines = 1,
+			}
+			continue
+		}
 		title, title_owned, title_lines := fit_wrapped(fonts[.Small], video.title, c.int(width), 2)
 		channel_width :=
 			width - (model.video_channel_id(video) != "" ? scaled(CARD_AVATAR_SIZE + 16) : 0)
@@ -86,15 +97,18 @@ rows_build :: proc(metrics: Grid_Metrics) {
 
 // What a card draws below the cover. Row heights and the card itself share it.
 Card_Shape :: struct {
-	lines:   int,
-	channel: bool,
-	meta:    bool,
+	lines:      int,
+	channel:    bool,
+	meta:       bool,
+	is_channel: bool,
 }
 
 card_shape :: proc(video: model.Video) -> Card_Shape {
+	is_channel := model.video_is_channel(video)
 	shape := Card_Shape {
-		lines   = 1,
-		channel = model.video_channel_id(video) != "",
+		lines      = 1,
+		channel    = !is_channel && model.video_channel_id(video) != "",
+		is_channel = is_channel,
 	}
 	if video.cover_index < len(card_labels) {
 		label := card_labels[video.cover_index]
@@ -229,6 +243,7 @@ grid_layout :: proc() {
 		}
 		if search_editing {search_layout()}
 		if account_menu {account_menu_layout()}
+		if settings_open {settings_layout()}
 		if card_menu {card_menu_layout()}
 	}
 }
@@ -248,6 +263,10 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 	}
 	focused := index == selected && !rail_focus && !channel_focus && !search_editing
 	muted := focused ? COLOR_HOVER : COLOR_MUTED
+	if shape.is_channel {
+		channel_card(index, metrics, title, meta, focused, muted)
+		return
+	}
 	if clay.UI(clay.ID("video", u32(index)))(
 	{
 		layout = {
@@ -379,6 +398,80 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				label(channel, .Caption, muted)
 			}
 			if shape.meta {
+				if clay.UI(clay.ID("card-meta", u32(index)))(
+				{
+					layout = {
+						sizing = {
+							width = clay.SizingGrow({}),
+							height = clay.SizingFixed(metrics.meta),
+						},
+					},
+				},
+				) {label(meta, .Caption, muted)}
+			}
+		}
+	}
+}
+
+channel_card :: proc(
+	index: int,
+	metrics: Grid_Metrics,
+	title, meta: string,
+	focused: bool,
+	muted: clay.Color,
+) {
+	video := catalog.videos[index]
+	avatar := video.cover_index < len(card_avatars) ? card_avatars[video.cover_index] : nil
+	avatar_size := scaled(CHANNEL_CARD_AVATAR_SIZE)
+	if clay.UI(clay.ID("video", u32(index)))(
+	{
+		layout = {
+			sizing = {
+				width = clay.SizingFixed(metrics.card_width),
+				height = clay.SizingFixed(metrics.padding * 2 + avatar_size),
+			},
+			layoutDirection = .LeftToRight,
+			padding = clay.PaddingAll(u16(metrics.padding)),
+			childGap = spacing(16),
+			childAlignment = {y = .Center},
+		},
+		backgroundColor = focused ? COLOR_TEXT : clay.PointerOver(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
+		cornerRadius = clay.CornerRadiusAll(scaled(16)),
+	},
+	) {
+		if clay.UI(clay.ID("channel-card-avatar", u32(index)))(
+		{
+			layout = {
+				sizing = {
+					width = clay.SizingFixed(avatar_size),
+					height = clay.SizingFixed(avatar_size),
+				},
+			},
+			image = {imageData = rawptr(avatar)},
+			backgroundColor = avatar == nil ? COLOR_SURFACE : clay.Color{},
+			cornerRadius = clay.CornerRadiusAll(avatar_size / 2),
+		},
+		) {}
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({})},
+				layoutDirection = .TopToBottom,
+				childGap = spacing(4),
+			},
+		},
+		) {
+			if clay.UI(clay.ID("card-title", u32(index)))(
+			{
+				layout = {
+					sizing = {
+						width = clay.SizingGrow({}),
+						height = clay.SizingFixed(metrics.line),
+					},
+				},
+			},
+			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT)}
+			if meta != "" {
 				if clay.UI(clay.ID("card-meta", u32(index)))(
 				{
 					layout = {

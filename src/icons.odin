@@ -14,6 +14,7 @@ Icon :: enum {
 	Account,
 	Search,
 	Subscriptions,
+	Channels,
 	Watch_Later,
 	Watch_Later_Saved,
 	History,
@@ -21,8 +22,12 @@ Icon :: enum {
 	Home,
 	Playlists,
 	Liked,
+	Settings,
 	Spinner,
+	Show,
 	Hide,
+	Chevron_Up,
+	Chevron_Down,
 }
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
@@ -32,6 +37,7 @@ ICON_DATA :: [Icon][]u8 {
 	.Account           = #load("../app/icons/user-round.svg"),
 	.Search            = #load("../app/icons/search.svg"),
 	.Subscriptions     = #load("../app/icons/gallery-vertical-end.svg"),
+	.Channels          = #load("../app/icons/users-round.svg"),
 	.Watch_Later       = #load("../app/icons/clock.svg"),
 	.Watch_Later_Saved = #load("../app/icons/clock-check.svg"),
 	.History           = #load("../app/icons/rotate-ccw-clock.svg"),
@@ -39,8 +45,12 @@ ICON_DATA :: [Icon][]u8 {
 	.Home              = #load("../app/icons/house.svg"),
 	.Playlists         = #load("../app/icons/list-video.svg"),
 	.Liked             = #load("../app/icons/thumbs-up.svg"),
+	.Settings          = #load("../app/icons/settings.svg"),
 	.Spinner           = #load("../app/icons/loader-circle.svg"),
+	.Show              = #load("../app/icons/eye.svg"),
 	.Hide              = #load("../app/icons/eye-off.svg"),
+	.Chevron_Up        = #load("../app/icons/chevron-up.svg"),
+	.Chevron_Down      = #load("../app/icons/chevron-down.svg"),
 }
 
 

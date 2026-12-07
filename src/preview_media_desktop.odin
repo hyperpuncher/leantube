@@ -47,7 +47,38 @@ load_video :: proc(
 			resolving = false
 			video_id :=
 				selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
-			final_ms, finished, err_msg := play_mpv_stream(renderer, stream, position_ms)
+			cur_stream := stream
+			cur_pos := position_ms
+			cur_paused := start_paused
+			cur_rate: f64 = 1
+			final_ms: f64
+			finished: bool
+			err_msg: string
+			for {
+				final_ms, finished, err_msg = play_mpv_stream(
+					renderer,
+					cur_stream,
+					cur_pos,
+					cur_paused,
+					cur_rate,
+				)
+				if pending_quality_switch >= 0 && pending_quality_switch < len(player_qualities) {
+					idx := pending_quality_switch
+					pending_quality_switch = -1
+					player_quality_index = idx
+					q := player_qualities[idx]
+					cur_stream.url = q.url
+					cur_stream.width = q.width
+					cur_stream.height = q.height
+					cur_stream.fps = q.fps
+					cur_stream.is_pq = q.is_pq
+					cur_pos = max(0, final_ms)
+					cur_paused = paused
+					cur_rate = rate
+					continue
+				}
+				break
+			}
 			if signed_in && video_id != "" && err_msg == "" && final_ms >= 0 {
 				dur_ms := duration_ms > 0 ? duration_ms : stream.duration_ms
 				if dur_ms > 0 {
@@ -101,7 +132,18 @@ start_video :: proc() {
 	dirty = true
 }
 
+switch_player_quality :: proc(stream: yt.Stream, _: ^sdl.Renderer) {
+	if active_mpv != nil {
+		pending_quality_switch = player_quality_index
+		mpv_stop(active_mpv)
+		return
+	}
+	stream_width, stream_height = stream.width, stream.height
+	dirty = true
+}
+
 stop_playback :: proc() {
+	clear_player_qualities()
 	browsing = true
 	resolving = false
 	delete(sponsor_segments); sponsor_segments = nil
@@ -141,6 +183,7 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 			}
 		}
 		if return_to_grid {stop_playback()}
+		apply_pending_quality(renderer)
 		poll_network(renderer)
 		poll_card_press(sdl.GetTicks())
 		poll_login_tick()

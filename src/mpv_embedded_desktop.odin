@@ -111,7 +111,7 @@ mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: boo
 			}
 		}
 	case .LOG_MESSAGE:
-		if ev.data != nil {
+		if ev.data != nil && !mpv_stopping {
 			msg := cast(^MPV_Event_Log_Message)ev.data
 			txt := string(msg.text)
 			if !strings.contains(txt, "http") {
@@ -291,9 +291,10 @@ play_mpv_embedded :: proc(
 		}
 
 		if return_to_grid || browsing {
-			mpv_cmd(mpv, "stop")
+			mpv_stop(mpv)
 			continue
 		}
+		apply_pending_quality(renderer)
 		now = sdl.GetTicks()
 		apply_pending_seek(now)
 		if timeline.seek_target_ms >= 0 {state.cache_end_ms = 0}
@@ -338,6 +339,6 @@ play_mpv_embedded :: proc(
 			dirty = false
 		}
 	}
-	mpv_cmd(mpv, "stop")
+	mpv_stop(mpv)
 	return state.final_ms, false, ""
 }

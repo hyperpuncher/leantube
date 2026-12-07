@@ -144,3 +144,107 @@ subscription_sort_keeps_loaded_and_pending_covers_with_their_videos :: proc(t: ^
 	testing.expect_value(t, textures[catalog.videos[0].cover_index], latest_texture)
 	testing.expect_value(t, textures[catalog.videos[2].cover_index], older_texture)
 }
+
+@(test)
+empty_subscriptions_falls_back_to_home_on_default_startup :: proc(t: ^testing.T) {
+	output := sdl.CreateSurface(160, 120, .RGBA32)
+	if !testing.expect(t, output != nil) {return}
+	defer sdl.DestroySurface(output)
+	renderer := sdl.CreateSoftwareRenderer(output)
+	if !testing.expect(t, renderer != nil) {return}
+	defer sdl.DestroyRenderer(renderer)
+	old_active, old_cursor := rail_active, rail_cursor
+	old_fallback := default_subs_fallback
+	network_requests, _ = chan.create(chan.Chan(Network_Request), 2, context.allocator)
+	network_results, _ = chan.create(chan.Chan(Network_Result), 2, context.allocator)
+	defer {
+		stop_network(); clear_catalog()
+		delete(browse_id); browse_id = ""
+		page = 0; selected = 0; search_loading = false
+		rail_active, rail_cursor = old_active, old_cursor
+		default_subs_fallback = old_fallback
+	}
+	page = 7
+	rail_active, rail_cursor = .Subscriptions, .Subscriptions
+	browse_id = strings.clone("FEsubscriptions")
+	default_subs_fallback = true
+	chan.send(network_results, Network_Result{kind = .Catalog, page = page})
+	poll_network(renderer)
+	testing.expect_value(t, rail_active, .Home)
+	testing.expect_value(t, browse_id, "FEwhat_to_watch")
+	testing.expect(t, !default_subs_fallback)
+	req, ready := chan.try_recv(network_requests)
+	testing.expect(t, ready && req.kind == .Browse && req.text == "FEwhat_to_watch")
+	free_network_request(&req)
+
+	// Manual browse into empty Subscriptions (without fallback) stays on Subscriptions.
+	delete(browse_id)
+	browse_id = strings.clone("FEsubscriptions")
+	rail_active = .Subscriptions
+	default_subs_fallback = false
+	page += 1
+	chan.send(network_results, Network_Result{kind = .Catalog, page = page})
+	poll_network(renderer)
+	testing.expect_value(t, rail_active, .Subscriptions)
+	testing.expect_value(t, browse_id, "FEsubscriptions")
+}
+
+@(test)
+channels_sort_a_to_z_and_keep_selection_on_append :: proc(t: ^testing.T) {
+	output := sdl.CreateSurface(160, 120, .RGBA32)
+	if !testing.expect(t, output != nil) {return}
+	defer sdl.DestroySurface(output)
+	renderer := sdl.CreateSoftwareRenderer(output)
+	if !testing.expect(t, renderer != nil) {return}
+	defer sdl.DestroyRenderer(renderer)
+	network_results, _ = chan.create(chan.Chan(Network_Result), 2, context.allocator)
+	defer {
+		stop_network(); clear_catalog()
+		delete(browse_id); browse_id = ""
+		page = 0; selected = 0; search_loading = false
+	}
+	page = 9
+	browse_id = strings.clone("FEchannels")
+	first := Network_Result {
+		kind = .Catalog,
+		page = page,
+	}
+	append(
+		&first.catalog.videos,
+		model.Video {
+			browse_id = strings.clone("UCz"),
+			title = strings.clone("Zed"),
+			cover_index = 0,
+		},
+		model.Video {
+			browse_id = strings.clone("UCb"),
+			title = strings.clone("beta"),
+			cover_index = 1,
+		},
+	)
+	chan.send(network_results, first)
+	poll_network(renderer)
+	testing.expect_value(t, catalog.videos[0].title, "beta")
+	testing.expect_value(t, catalog.videos[1].title, "Zed")
+	selected = 0
+
+	next := Network_Result {
+		kind   = .Catalog,
+		page   = page,
+		append = true,
+	}
+	append(
+		&next.catalog.videos,
+		model.Video {
+			browse_id = strings.clone("UCa"),
+			title = strings.clone("Alpha"),
+			cover_index = 2,
+		},
+	)
+	chan.send(network_results, next)
+	poll_network(renderer)
+	testing.expect_value(t, catalog.videos[0].title, "Alpha")
+	testing.expect_value(t, catalog.videos[1].title, "beta")
+	testing.expect_value(t, catalog.videos[2].title, "Zed")
+	testing.expect_value(t, selected, 1)
+}

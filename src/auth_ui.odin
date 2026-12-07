@@ -132,6 +132,9 @@ activate_account :: proc(index: int) {
 	use_current_account()
 	_ = save_auth()
 	reload_feed()
+	if rail_active == .Subscriptions && browse_id == NAV_ITEMS[.Subscriptions].browse_id {
+		default_subs_fallback = true
+	}
 }
 
 account_initial_name :: proc(name: string) -> string {
@@ -365,17 +368,19 @@ login_action :: proc(id, text: string, selected: bool) {
 	) {label(text, .Small, active ? COLOR_BACKGROUND : COLOR_TEXT)}
 }
 
-account_button :: proc(compact: bool = false) {
+account_button :: proc(compact: bool = false, size: f32 = 56) {
 	color := clay.PointerOver(clay.ID("account")) ? COLOR_HOVER : COLOR_SURFACE
-	width := signed_in || compact ? scaled(56) : scaled(168)
+	diameter := scaled(size)
+	radius := diameter / 2
+	width := signed_in || compact ? diameter : scaled(168)
 	if clay.UI(clay.ID("account"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(width), height = clay.SizingFixed(scaled(56))},
+			sizing = {width = clay.SizingFixed(width), height = clay.SizingFixed(diameter)},
 			childAlignment = {x = .Center, y = .Center},
 		},
 		backgroundColor = signed_in ? clay.Color{} : color,
-		cornerRadius = clay.CornerRadiusAll(scaled(28)),
+		cornerRadius = clay.CornerRadiusAll(radius),
 	},
 	) {
 		if signed_in {
@@ -385,12 +390,12 @@ account_button :: proc(compact: bool = false) {
 				{
 					layout = {
 						sizing = {
-							width = clay.SizingFixed(scaled(56)),
-							height = clay.SizingFixed(scaled(56)),
+							width = clay.SizingFixed(diameter),
+							height = clay.SizingFixed(diameter),
 						},
 					},
 					image = {imageData = rawptr(avatar)},
-					cornerRadius = clay.CornerRadiusAll(scaled(28)),
+					cornerRadius = clay.CornerRadiusAll(radius),
 				},
 				) {}
 			} else {
@@ -398,18 +403,18 @@ account_button :: proc(compact: bool = false) {
 				{
 					layout = {
 						sizing = {
-							width = clay.SizingFixed(scaled(56)),
-							height = clay.SizingFixed(scaled(56)),
+							width = clay.SizingFixed(diameter),
+							height = clay.SizingFixed(diameter),
 						},
 						childAlignment = {x = .Center, y = .Center},
 					},
 					backgroundColor = COLOR_PANEL,
-					cornerRadius = clay.CornerRadiusAll(scaled(28)),
+					cornerRadius = clay.CornerRadiusAll(radius),
 				},
 				) {label(account_initial(), .Body)}
 			}
 		} else if compact {
-			icon(.Account, 32)
+			icon(.Account, 32 * (size / 56))
 		} else {
 			label("Sign in", .Small)
 		}
@@ -577,8 +582,7 @@ apply_auth_result :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 		use_current_account()
 		login_add_account = false
 		close_login_screen()
-		rail_active = .Subscriptions
-		reload_feed()
+		start_default_section()
 		dirty = true
 	case .Login_Error:
 		if !login_screen {return}

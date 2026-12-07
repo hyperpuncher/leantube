@@ -17,6 +17,7 @@ AMLOGIC_VPU_CARD :: "/dev/dri/by-path/platform-ff900000.vpu-card"
 AMLOGIC_HDMI_AUDIO :: "alsa/hdmi:CARD=ODROIDN2,DEV=0"
 
 active_mpv: ^MPV_Handle
+mpv_stopping: bool
 
 MPV_Handle :: struct {}
 
@@ -58,6 +59,7 @@ MPV_Action :: enum {
 	Faster,
 	Slower,
 	Osd,
+	Quality,
 }
 
 MPV_End_File_Reason :: enum c.int {
@@ -128,6 +130,13 @@ mpv_cmd :: proc(mpv: ^MPV_Handle, args: ..cstring) {
 	for i in 0 ..< n {buf[i] = args[i]}
 	buf[n] = nil
 	_ = mpv_command(mpv, raw_data(buf[:]))
+}
+
+@(private)
+mpv_stop :: proc(mpv: ^MPV_Handle) {
+	mpv_stopping = true
+	_ = mpv_request_log_messages(mpv, "no")
+	mpv_cmd(mpv, "stop")
 }
 
 @(private)
@@ -313,6 +322,7 @@ push_leantube_osd :: proc(
 	static_dirty: bool,
 ) {
 	if !visible {
+		mpv_cmd(mpv, "overlay-remove", "6")
 		mpv_cmd(mpv, "overlay-remove", "5")
 		mpv_cmd(mpv, "overlay-remove", "4")
 		mpv_cmd(mpv, "overlay-remove", "3")
@@ -338,6 +348,7 @@ push_leantube_osd :: proc(
 	hdr := clay.GetElementData(clay.ID("player-header"))
 	ctrl := clay.GetElementData(clay.ID("controls"))
 	toast := clay.GetElementData(clay.ID("toast"))
+	qmenu := clay.GetElementData(clay.ID("quality-menu"))
 
 	// Upload GPU-stretched 1px fades + static header only when opened or changed.
 	if !ov.static_pushed || static_dirty {
@@ -424,12 +435,31 @@ push_leantube_osd :: proc(
 		mpv_cmd(mpv, "overlay-remove", "5")
 		ov.toast_pushed = false
 	}
+
+	if qmenu.found && qmenu.boundingBox.height > 0 {
+		pad := i32(math.ceil(scaled(24)))
+		push_overlay_rect(
+			mpv,
+			ov,
+			"6",
+			i32(math.floor(qmenu.boundingBox.x)) - pad,
+			i32(math.floor(qmenu.boundingBox.y)) - pad,
+			i32(math.ceil(qmenu.boundingBox.width)) + 2 * pad,
+			i32(math.ceil(qmenu.boundingBox.height)) + 2 * pad,
+			osd_w,
+			osd_h,
+		)
+	} else {
+		mpv_cmd(mpv, "overlay-remove", "6")
+	}
 }
 
 play_mpv_stream :: proc(
 	ui_renderer: ^sdl.Renderer,
 	stream: yt.Stream,
 	start_ms: f64,
+	start_paused: bool = false,
+	start_rate: f64 = 1,
 ) -> (
 	final_ms: f64,
 	finished: bool,
@@ -480,9 +510,11 @@ play_mpv_stream :: proc(
 
 	mpv := mpv_create()
 	if mpv == nil {return final_ms, false, "Cannot create player"}
+	mpv_stopping = false
 	active_mpv = mpv
 	defer {
 		active_mpv = nil
+		mpv_stopping = false
 		mpv_terminate_destroy(mpv)
 	}
 
@@ -539,6 +571,12 @@ play_mpv_stream :: proc(
 		start_cstr := fmt.ctprintf("%.3f", start_pos_ms / 1000.0)
 		_ = mpv_set_option_string(mpv, "start", start_cstr)
 	}
+	if start_paused {
+		_ = mpv_set_option_string(mpv, "pause", "yes")
+	}
+	if start_rate > 0 && start_rate != 1 {
+		_ = mpv_set_option_string(mpv, "speed", fmt.ctprintf("%.2f", start_rate))
+	}
 
 	if err := mpv_initialize(mpv); err < 0 {
 		return final_ms, false, string(mpv_error_string(err))
@@ -555,8 +593,8 @@ play_mpv_stream :: proc(
 
 	browsing = false
 	loaded = false
-	paused = kms && mode_switched
-	rate = 1
+	paused = start_paused || (kms && mode_switched)
+	rate = start_rate > 0 ? start_rate : 1
 	stream_width = stream.width
 	stream_height = stream.height
 	duration_ms = stream.duration_ms
@@ -598,7 +636,7 @@ play_mpv_stream :: proc(
 		case .None:
 			return
 		case .Stop:
-			mpv_cmd(mpv, "stop")
+			mpv_stop(mpv)
 			return
 		case .Toggle:
 			mpv_cmd(mpv, "cycle", "pause")
@@ -621,6 +659,12 @@ play_mpv_stream :: proc(
 			controls_until = osd_visible^ ? now + PLAYER_CONTROLS_MS : 0
 			osd_dirty^ = true
 			return
+		case .Quality:
+			if quality_menu {close_quality_menu()} else {open_quality_menu()}
+			osd_visible^ = true
+			controls_until = now + PLAYER_CONTROLS_MS
+			osd_dirty^ = true
+			return
 		}
 		osd_visible^ = true
 		controls_until = now + PLAYER_CONTROLS_MS
@@ -634,6 +678,21 @@ play_mpv_stream :: proc(
 		count := evdev_poll(&evdev, keys[:])
 		for i in 0 ..< count {
 			k := keys[i]
+			if quality_menu {
+				switch k.code {
+				case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT, KEY_MENU, KEY_M:
+					if !k.repeat {close_quality_menu()}
+				case KEY_UP:
+					quality_menu_key(sdl.K_UP)
+				case KEY_DOWN:
+					quality_menu_key(sdl.K_DOWN)
+				case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SPACE:
+					if !k.repeat {quality_menu_key(sdl.K_RETURN)}
+				}
+				osd_visible = true
+				state.osd_dirty = true
+				continue
+			}
 			action: MPV_Action
 			switch k.code {
 			case KEY_ESC,
@@ -661,6 +720,8 @@ play_mpv_stream :: proc(
 				action = .Slower
 			case KEY_O, KEY_I, KEY_INFO:
 				if !k.repeat {action = .Osd}
+			case KEY_MENU, KEY_M:
+				if !k.repeat {action = .Quality}
 			}
 			if state.sync_hold_until != 0 &&
 			   (action == .Toggle || action == .Play || action == .Pause) {
@@ -684,13 +745,14 @@ play_mpv_stream :: proc(
 			}
 		}
 
+		apply_pending_quality(ui_renderer)
 		now = sdl.GetTicks()
 		if state.sync_hold_until != 0 && loaded && now >= state.sync_hold_until {
 			state.sync_hold_until = 0
 			_ = mpv_set_property_string(mpv, "pause", "no")
 		}
 		if return_to_grid || browsing {
-			mpv_cmd(mpv, "stop")
+			mpv_stop(mpv)
 			continue
 		}
 		apply_pending_seek(now)

@@ -165,8 +165,9 @@ main :: proc() {
 	when UI_SHOWCASE {run_showcase(
 			renderer,
 		)} else when UI_TEST {check_layout(renderer, surface)} else {
+		when !DEV_SMOKE {_ = load_config()}
 		if start_network() {
-			activate_navigation(signed_in ? .Subscriptions : .Home)
+			start_default_section(window)
 		} else {
 			show_notice("Network unavailable")
 		}
@@ -637,6 +638,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	apply_pending_seek(sdl.GetTicks() + SEEK_SETTLE_MS)
 	assert(!seek_pending.active && timeline.seek_target_ms == start + 30000)
 	model.seek_done(&timeline)
+	check_quality_ui(renderer, surface)
 	key(sdl.K_AC_BACK)
 	assert(return_to_grid)
 	stop_playback()
@@ -655,6 +657,8 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(running)
 	check_card_menu_ui(renderer, surface)
 	check_channel_ui(renderer, surface)
+	check_channels_ui(renderer, surface)
+	check_settings_ui(renderer, surface)
 	check_account_ui(renderer, surface)
 	check_search_flow(renderer, surface)
 	check_login_ui(renderer, surface)

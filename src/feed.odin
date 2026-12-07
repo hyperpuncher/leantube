@@ -5,6 +5,9 @@ import "./model"
 import "core:strings"
 import sdl "vendor:sdl3"
 
+// Set on automatic startup into Subscriptions so an empty feed falls back to Home.
+default_subs_fallback: bool
+
 // Keep image slot IDs stable for replies that are still in flight.
 remove_catalog_card :: proc(cover: int) {
 	for &video, index in catalog.videos {
@@ -52,8 +55,10 @@ begin_feed :: proc() {
 	page += 1
 	selected = 0
 	library_focus_pending = true
-	if scroll := clay.GetScrollContainerData(clay.ID("library-scroll")); scroll.found {
-		scroll.scrollPosition^ = {}
+	if clay.GetCurrentContext() != nil {
+		if scroll := clay.GetScrollContainerData(clay.ID("library-scroll")); scroll.found {
+			scroll.scrollPosition^ = {}
+		}
 	}
 	notice = ""
 }
@@ -68,6 +73,7 @@ request_feed :: proc(request: Network_Request) {
 }
 
 start_browse :: proc(id: string, params: string = "", filter: string = "", remember: bool = true) {
+	default_subs_fallback = false
 	owned, owned_params, owned_filter :=
 		strings.clone(id), strings.clone(params), strings.clone(filter)
 	if remember && id != browse_id && (browse_id != "" || catalog.query != "") {remember_browse()}
@@ -110,6 +116,7 @@ open_selected :: proc() {
 }
 
 start_search :: proc(query: string = "Linus Tech Tips", keep_history: bool = false) {
+	default_subs_fallback = false
 	clean_query := strings.trim_space(query)
 	if clean_query == "" || len(clean_query) > 512 {return}
 	// Clone before clearing the old page; query may point into its text.
@@ -125,10 +132,10 @@ start_search :: proc(query: string = "Linus Tech Tips", keep_history: bool = fal
 	request_feed({kind = .Search, page = page, text = owned})
 }
 // Cover replies use the original feed position, not the sorted grid position.
-sort_subscriptions :: proc(preserve_selection: bool) {
+sort_catalog :: proc(sorter: proc(_: []model.Video), preserve_selection: bool) {
 	if len(catalog.videos) == 0 {return}
 	selected_cover := preserve_selection ? catalog.videos[selected].cover_index : -1
-	model.sort_latest(catalog.videos[:])
+	sorter(catalog.videos[:])
 	for video, i in catalog.videos {
 		if video.cover_index == selected_cover {selected = i}
 	}
@@ -138,7 +145,20 @@ apply_catalog :: proc(result: ^Network_Result) {
 	first_cover := result.append ? len(textures) : 0
 	next_cover := first_cover
 	search_loading = false
-	if result.error != .None {show_notice("Could not load this page"); return}
+	if result.error != .None {
+		default_subs_fallback = false
+		show_notice("Could not load this page")
+		return
+	}
+	if !result.append && browse_id == "FEsubscriptions" && default_subs_fallback {
+		default_subs_fallback = false
+		if len(result.catalog.videos) == 0 && result.catalog.continuation == "" {
+			rail_active = .Home
+			rail_cursor = .Home
+			start_browse(NAV_ITEMS[.Home].browse_id, remember = false)
+			return
+		}
+	}
 	if browse_id == "VLWL" {
 		for &video in result.catalog.videos {video.watch_later = .Present}
 	}
@@ -190,7 +210,8 @@ apply_catalog :: proc(result: ^Network_Result) {
 	}
 	resize(&textures, next_cover)
 	resize(&card_avatars, next_cover)
-	if browse_id == "FEsubscriptions" {sort_subscriptions(result.append)}
+	if browse_id == "FEsubscriptions" {sort_catalog(model.sort_latest, result.append)}
+	if browse_id == "FEchannels" {sort_catalog(model.sort_titles, result.append)}
 	queue_catalog_images(first_cover)
 	catalog_revision += 1
 	notice = ""

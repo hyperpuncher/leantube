@@ -2,6 +2,8 @@ package main
 
 import ttf "vendor:sdl3/ttf"
 
+CHANNEL_CARD_AVATAR_SIZE :: 64
+
 // Card geometry is known before layout, so offscreen rows can be omitted.
 Grid_Metrics :: struct {
 	card_width, text_width: f32,
@@ -35,6 +37,9 @@ grid_metrics :: proc() -> Grid_Metrics {
 
 // A card grows only for what it draws: title lines, channel row and meta text.
 card_height :: proc(metrics: Grid_Metrics, shape: Card_Shape) -> f32 {
+	if shape.is_channel {
+		return metrics.padding * 2 + scaled(CHANNEL_CARD_AVATAR_SIZE)
+	}
 	height :=
 		metrics.padding * 2 +
 		metrics.cover +

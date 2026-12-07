@@ -55,7 +55,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		if browsing {append_search_text(string(event.text.text))}
 	case .MOUSE_WHEEL:
 		card_press.active = false
-		if browsing {
+		if browsing || quality_menu {
 			controls_pointer(renderer, event.wheel.mouse_x, event.wheel.mouse_y, false, false)
 			wheel = event.wheel.y
 			if event.wheel.direction == .FLIPPED {wheel = -wheel}

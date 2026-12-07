@@ -310,6 +310,7 @@ network_main :: proc(_: ^thread.Thread) {
 				visitor_data,
 				network_stopping,
 				limits = playback_limits[:],
+				max_height = request.max_height,
 			)
 			// Deliver the skip plan with the sources, before any media read-ahead.
 			segments: [dynamic]sb.Segment

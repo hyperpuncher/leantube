@@ -208,7 +208,18 @@ start_video :: proc() {
 	resolve_selected(model.video_resume_position(catalog.videos[selected]))
 }
 
-stop_playback :: proc(from_recovery := false) {
+switch_player_quality :: proc(stream: yt.Stream, renderer: ^sdl.Renderer) {
+	pos_ms := shown_position()
+	was_paused := paused
+	was_rate := rate
+	stop_playback(from_recovery = true, keep_session = true)
+	load_video(stream, renderer, pos_ms, was_paused)
+	if player_rate_supported() && was_rate != 1 {
+		rate = was_rate
+	}
+}
+
+stop_playback :: proc(from_recovery := false, keep_session := false) {
 	report_player_history()
 	delete(player_history.id)
 	player_history = {}
@@ -221,7 +232,10 @@ stop_playback :: proc(from_recovery := false) {
 	player_pending_seek = -1
 	seek_pending = {}
 	loaded, paused, resolving = false, false, false
-	delete(sponsor_segments); sponsor_segments = nil
+	if !keep_session {
+		delete(sponsor_segments); sponsor_segments = nil
+		if !from_recovery {clear_player_qualities()}
+	}
 	timeline = {
 		seek_target_ms = -1,
 	}

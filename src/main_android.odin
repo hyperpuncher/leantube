@@ -144,9 +144,10 @@ run_android :: proc() {
 		fmt.eprintln("UI assets failed:", sdl.GetError())
 		return
 	}
+	_ = load_config()
 	init_player()
 	if start_network() {
-		activate_navigation(signed_in ? .Subscriptions : .Home)
+		start_default_section(window)
 	} else {
 		show_notice("Network unavailable")
 	}
@@ -197,6 +198,8 @@ run_android :: proc() {
 					if (code == sdl.K_AC_BACK || code == sdl.K_ESCAPE) &&
 					   browsing &&
 					   !card_menu &&
+					   !settings_open &&
+					   !account_menu &&
 					   !login_screen &&
 					   !search_editing &&
 					   len(browse_history) == 0 &&
@@ -211,6 +214,7 @@ run_android :: proc() {
 				if !sdl.PollEvent(&event) {break}
 			}
 		}
+		apply_pending_quality(renderer)
 		poll_network(renderer)
 		poll_player()
 		poll_card_press(sdl.GetTicks())

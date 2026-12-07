@@ -334,6 +334,16 @@ start_video :: proc() {
 	resolve_selected(model.video_resume_position(catalog.videos[selected]))
 }
 
+switch_player_quality :: proc(stream: yt.Stream, renderer: ^sdl.Renderer) {
+	pos_ms := shown_position()
+	was_paused := paused
+	was_rate := rate
+	load_video(stream, renderer, pos_ms, was_paused)
+	if was_rate != 1 && player_rate(was_rate) {
+		rate = was_rate
+	}
+}
+
 stop_playback :: proc(from_recovery := false) {
 	if android_active {
 		report_android_history(false)
@@ -363,6 +373,7 @@ stop_playback :: proc(from_recovery := false) {
 		browsing = true
 		return_to_grid = false
 		clear_player_channel()
+		clear_player_qualities()
 		clear(&sponsor_segments)
 	}
 	dirty = true

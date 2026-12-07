@@ -140,10 +140,11 @@ main :: proc() {
 	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) {return}
 	if !open_tv_cursor() {fmt.eprintln("cursor failed:", sdl.GetError())}
 	if !open_text(renderer) {fmt.eprintln("UI assets failed:", sdl.GetError()); return}
+	_ = load_config()
 	init_player()
 	if start_network() {
 		if pending_control.action == .Open {apply_control(window)} else {
-			activate_navigation(signed_in ? .Subscriptions : .Home)
+			start_default_section(window)
 		}
 	} else {
 		show_notice("Network unavailable")
@@ -165,6 +166,7 @@ main :: proc() {
 				if !sdl.PollEvent(&event) {break}
 			}
 		}
+		apply_pending_quality(renderer)
 		poll_network(renderer)
 		poll_player()
 		poll_card_press(sdl.GetTicks())

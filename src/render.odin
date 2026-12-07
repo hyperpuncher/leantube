@@ -192,7 +192,23 @@ render :: proc(
 	defer {delete(elapsed); delete(total); delete(speed)}
 	// Each scroll update must have a layout. Idle updates without layouts
 	// make Clay discard the container and its saved scroll position.
-	if browsing {clay.UpdateScrollContainers(false, {0, wheel}, dt)}
+	// Clay multiplies scrollDelta by 10px, so scale wheel notches to ~120 display px.
+	if browsing {
+		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
+	} else if quality_menu && wheel != 0 {
+		if scroll := clay.GetScrollContainerData(clay.ID("quality-menu-scroll"));
+		   scroll.found && scroll.scrollPosition != nil {
+			limit := max(
+				f32(0),
+				scroll.contentDimensions.height - scroll.scrollContainerDimensions.height,
+			)
+			scroll.scrollPosition^[1] = clamp(
+				scroll.scrollPosition^[1] + wheel * scaled(120),
+				-limit,
+				0,
+			)
+		}
+	}
 	controls_visible := !browsing && player_controls_visible()
 	clay.BeginLayout()
 	if browsing {
@@ -219,16 +235,41 @@ render :: proc(
 			commands = clay.EndLayout(0)
 		}
 	}
-	if browsing &&
-	   card_menu &&
-	   reveal_scroll_item(
-		   clay.ID("card-menu-scroll"),
-		   clay.ID("card-action", u32(card_menu_selected)),
-	   ) {
-		clay.BeginLayout()
-		grid_layout()
-		toast_layout()
-		commands = clay.EndLayout(0)
+	if browsing && card_menu && card_menu_focus_pending {
+		card_menu_focus_pending = false
+		if reveal_scroll_item(
+			clay.ID("card-menu-scroll"),
+			clay.ID("card-action", u32(card_menu_selected)),
+		) {
+			clay.BeginLayout()
+			grid_layout()
+			toast_layout()
+			commands = clay.EndLayout(0)
+		}
+	}
+	if browsing && settings_open && settings_focus_pending {
+		settings_focus_pending = false
+		if reveal_scroll_item(
+			clay.ID("settings-scroll"),
+			clay.ID("settings-row", u32(settings_selected)),
+		) {
+			clay.BeginLayout()
+			grid_layout()
+			toast_layout()
+			commands = clay.EndLayout(0)
+		}
+	}
+	if !browsing && controls_visible && quality_menu && quality_focus_pending {
+		quality_focus_pending = false
+		if reveal_scroll_item(
+			clay.ID("quality-menu-scroll"),
+			clay.ID("quality-option", u32(quality_menu_selected)),
+		) {
+			clay.BeginLayout()
+			player_layout(elapsed, total, speed, quality)
+			toast_layout()
+			commands = clay.EndLayout(0)
+		}
 	}
 	// Keep two screens in reserve for both remote and wheel scrolling.
 	if browsing && notice == "" {

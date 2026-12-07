@@ -38,6 +38,7 @@ Network_Request :: struct {
 	continuation:   string,
 	params, filter: string,
 	index:          int,
+	max_height:     int,
 	account:        u32,
 	auth_token:     Auth_Token,
 	action:         model.Card_Action,
@@ -180,6 +181,7 @@ resolve_selected :: proc(position_ms: f64 = 0, start_paused: bool = false) {
 			playback = playback,
 			position_ms = position_ms,
 			start_paused = start_paused,
+			max_height = config_default_max_height(),
 			text = strings.clone(catalog.videos[selected].id),
 		},
 	) {
@@ -210,6 +212,7 @@ apply_stream :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 			clear_player_channel()
 			show_player_channel(result.stream.channel_id)
 		}
+		set_player_stream_qualities(&result.stream)
 		fmt.printf("{{\"event\":\"stream\",\"client\":\"%s\"}}\n", result.stream.client)
 		load_video(result.stream, renderer, result.position_ms, result.start_paused)
 		show_player_controls()

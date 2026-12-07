@@ -1,0 +1,58 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://raw.githubusercontent.com/hyperpuncher/leantube/main/config.schema.json",
+	"title": "LeanTube configuration",
+	"description": "Configuration file for LeanTube (~/.config/leantube/config.json).",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"$schema": {
+			"type": "string",
+			"format": "uri-reference"
+		},
+		"default_section": {
+			"description": "Section opened when LeanTube starts. Subscriptions falls back to Home when the account has no subscriptions.",
+			"$ref": "#/$defs/section_id",
+			"default": "subscriptions"
+		},
+		"default_quality": {
+			"description": "Maximum preferred video resolution on playback start.",
+			"type": "string",
+			"enum": ["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"],
+			"default": "best"
+		},
+		"sections": {
+			"description": "Order and visibility of sections shown in the navigation rail.",
+			"type": "array",
+			"minItems": 1,
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["id", "visible"],
+				"properties": {
+					"id": {
+						"$ref": "#/$defs/section_id"
+					},
+					"visible": {
+						"type": "boolean"
+					}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"section_id": {
+			"type": "string",
+			"enum": [
+				"search",
+				"subscriptions",
+				"channels",
+				"watch_later",
+				"history",
+				"home",
+				"playlists",
+				"liked"
+			]
+		}
+	}
+}
