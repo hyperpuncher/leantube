@@ -85,3 +85,50 @@ browse_cards_read_views_and_the_relative_date :: proc(t: ^testing.T) {
 	testing.expect_value(t, catalog.videos[0].meta, "179K · Streamed 5 months ago")
 	testing.expect_value(t, catalog.videos[0].published_age_s, i64(5 * 30 * 24 * 60 * 60))
 }
+
+@(test)
+channels_feed_parses_channel_renderers_deduplicates_and_normalizes_avatars :: proc(t: ^testing.T) {
+	data := `{"contents":{"gridRenderer":{"items":[
+	{"tileRenderer":{"onSelectCommand":{"browseEndpoint":{"browseId":"UC1111111111111111111111"}},"header":{"tileHeaderRenderer":{"thumbnail":{"thumbnails":[{"url":"https://images.example/tile-small","width":88},{"url":"https://images.example/tile-large","width":176}]}}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Channel One"},"lines":[{"lineRenderer":{"items":[{"lineItemRenderer":{"text":{"simpleText":"1.2M subscribers"}}}]}}]}}}},
+	{"gridChannelRenderer":{"channelId":"UC2222222222222222222222","title":{"simpleText":"Channel Two"},"thumbnail":{"thumbnails":[{"url":"//yt3.example/proto-rel","width":176},{"url":"http://insecure.example/skip","width":512}]},"subscriberCountText":{"simpleText":"500K subscribers"},"videoCountText":{"simpleText":"120 videos"}}},
+	{"channelRenderer":{"channelId":"UC1111111111111111111111","title":{"simpleText":"Duplicate One"}}},
+	{"compactChannelRenderer":{"channelId":"UC3333333333333333333333","displayName":{"simpleText":"Channel Three"},"thumbnail":{"thumbnails":[{"url":"https://images.example/compact","width":176}]}}},
+	{"lockupViewModel":{"contentType":"LOCKUP_CONTENT_TYPE_CHANNEL","contentId":"UC4444444444444444444444","metadata":{"lockupMetadataViewModel":{"title":{"content":"Channel Four"},"metadata":{"contentMetadataViewModel":{"metadataRows":[{"metadataParts":[{"text":{"content":"@chfour"}},{"text":{"content":"90K subscribers"}}]}]}}}},"contentImage":{"avatarViewModel":{"image":{"sources":[{"url":"https://images.example/lockup","width":176}]}}}}}
+	],"continuations":[{"nextContinuationData":{"continuation":"channels-next"}}]}}}`
+	catalog, error, visitor := parse_browse(data, channels_only = true)
+	defer model.catalog_destroy(&catalog)
+	defer delete(visitor)
+	if !testing.expect_value(t, error, .None) {return}
+	testing.expect_value(t, catalog.continuation, "channels-next")
+	if !testing.expect_value(t, len(catalog.videos), 4) {return}
+	testing.expect_value(t, catalog.videos[0].browse_id, "UC1111111111111111111111")
+	testing.expect_value(t, catalog.videos[0].title, "Channel One")
+	testing.expect_value(t, catalog.videos[0].avatar_url, "https://images.example/tile-large")
+	testing.expect_value(t, catalog.videos[0].meta, "1.2M subscribers")
+	testing.expect(t, model.video_is_channel(catalog.videos[0]))
+	testing.expect_value(t, catalog.videos[1].browse_id, "UC2222222222222222222222")
+	testing.expect_value(t, catalog.videos[1].avatar_url, "https://yt3.example/proto-rel")
+	testing.expect_value(t, catalog.videos[1].meta, "500K subscribers · 120 videos")
+	testing.expect_value(t, catalog.videos[2].title, "Channel Three")
+	testing.expect_value(t, catalog.videos[3].title, "Channel Four")
+	testing.expect_value(t, catalog.videos[3].meta, "@chfour · 90K subscribers")
+}
+
+@(test)
+guide_fallback_extracts_subscribed_channels_including_collapsible_items :: proc(t: ^testing.T) {
+	data := `{"items":[{"guideSubscriptionsSectionRenderer":{"items":[
+	{"guideEntryRenderer":{"formattedTitle":{"simpleText":"Guide One"},"navigationEndpoint":{"browseEndpoint":{"browseId":"UCaaaaaaaaaaaaaaaaaaaaaa"}},"thumbnail":{"thumbnails":[{"url":"https://images.example/g1","width":88}]}}},
+	{"guideCollapsibleEntryRenderer":{"expandableItems":[
+		{"guideEntryRenderer":{"formattedTitle":{"simpleText":"Guide Two"},"navigationEndpoint":{"browseEndpoint":{"browseId":"UCbbbbbbbbbbbbbbbbbbbbbb"}},"thumbnail":{"thumbnails":[{"url":"//yt3.example/g2","width":88}]}}}
+	]}}
+	]}}]}`
+	catalog, error, visitor := parse_guide_channels(data)
+	defer model.catalog_destroy(&catalog)
+	defer delete(visitor)
+	if !testing.expect_value(t, error, .None) {return}
+	if !testing.expect_value(t, len(catalog.videos), 2) {return}
+	testing.expect_value(t, catalog.videos[0].browse_id, "UCaaaaaaaaaaaaaaaaaaaaaa")
+	testing.expect_value(t, catalog.videos[0].title, "Guide One")
+	testing.expect_value(t, catalog.videos[1].browse_id, "UCbbbbbbbbbbbbbbbbbbbbbb")
+	testing.expect_value(t, catalog.videos[1].avatar_url, "https://yt3.example/g2")
+}

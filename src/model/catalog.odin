@@ -2,9 +2,11 @@ package model
 
 import "core:fmt"
 import "core:math"
-import "core:sort"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:unicode"
+import "core:unicode/utf8"
 
 GRID_COLUMNS :: 3
 Watch_Later_State :: enum {
@@ -61,6 +63,33 @@ quality_tier_index :: proc(width, height: int) -> int {
 quality_label :: proc(width, height: int) -> string {
 	index := quality_tier_index(width, height)
 	return index >= 0 ? QUALITY_TIERS[index].label : ""
+}
+
+QUALITY_HEIGHTS :: [?]int{144, 240, 360, 480, 720, 1080, 1440, 2160, 4320}
+
+// Map a stream's short side to a standard quality height (e.g. 1920x804 -> 1080).
+quality_bucket :: proc(width, height: int) -> int {
+	if width <= 0 || height <= 0 {return 0}
+	short_side := min(width, height)
+	for h in QUALITY_HEIGHTS {
+		if short_side <= h {return h}
+	}
+	return short_side
+}
+
+quality_option_label :: proc(width, height, fps: int, hdr: bool) -> string {
+	bucket := quality_bucket(width, height)
+	if bucket <= 0 {return strings.clone("")}
+	switch {
+	case fps >= 48 && hdr:
+		return fmt.aprintf("%dp%d HDR", bucket, fps)
+	case fps >= 48:
+		return fmt.aprintf("%dp%d", bucket, fps)
+	case hdr:
+		return fmt.aprintf("%dp HDR", bucket)
+	case:
+		return fmt.aprintf("%dp", bucket)
+	}
 }
 
 
@@ -166,23 +195,43 @@ video_meta :: proc(views: u64, published: string) -> string {
 	return fmt.aprintf("%s · %s", views_text, relative)
 }
 
+@(private = "file")
+compare_title_ci :: proc(a, b: string) -> slice.Ordering {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		ra, wa := utf8.decode_rune_in_string(a[i:])
+		rb, wb := utf8.decode_rune_in_string(b[j:])
+		la, lb := unicode.to_lower(ra), unicode.to_lower(rb)
+		if la != lb {return slice.cmp(la, lb)}
+		i += wa
+		j += wb
+	}
+	if i != len(a) || j != len(b) {return slice.cmp(len(a) - i, len(b) - j)}
+	return slice.cmp(a, b)
+}
+
+// Sort cards alphabetically A-Z by title (case-insensitive, stable).
+sort_titles :: proc(videos: []Video) {
+	slice.sort_by_cmp(videos, proc(a, b: Video) -> slice.Ordering {
+		return compare_title_ci(a.title, b.title)
+	})
+}
+
 // Newest video first. Unknown dates stay after dated cards. Equal ages keep
 // their incoming order, so a tie is not reordered.
 sort_latest :: proc(videos: []Video) {
-	sort.merge_sort_proc(videos, proc(a, b: Video) -> int {
+	slice.sort_by_cmp(videos, proc(a, b: Video) -> slice.Ordering {
 		a_known := a.published_age_s >= 0
 		b_known := b.published_age_s >= 0
 		switch {
 		case a_known && !b_known:
-			return -1
+			return .Less
 		case !a_known && b_known:
-			return 1
+			return .Greater
 		case !a_known:
-			return 0
+			return .Equal
 		}
-		if a.published_age_s < b.published_age_s {return -1}
-		if a.published_age_s > b.published_age_s {return 1}
-		return 0
+		return slice.cmp(a.published_age_s, b.published_age_s)
 	})
 }
 
@@ -194,8 +243,14 @@ time_label :: proc(ms: f64, zero: string = "00:00") -> string {
 	return fmt.aprintf("%02d:%02d", seconds / 60, seconds % 60)
 }
 
+// Channel entries in the subscribed channels list carry a UC browse ID and no video ID.
+video_is_channel :: proc(video: Video) -> bool {
+	return video.id == "" && strings.has_prefix(video.browse_id, "UC")
+}
+
 // Borrow the channel target already supplied with the card actions.
 video_channel_id :: proc(video: Video) -> string {
+	if video_is_channel(video) {return video.browse_id}
 	for action in video.actions {
 		if action.kind == .Browse && strings.has_prefix(action.target, "UC") {return action.target}
 	}

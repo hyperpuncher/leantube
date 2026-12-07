@@ -88,3 +88,39 @@ legacy_profile_selects_vp9_4k60_and_rejects_av1 :: proc(t: ^testing.T) {
 	testing.expect_value(t, h264_error, .None)
 	testing.expect_value(t, h264.url, "https://media.example/h264")
 }
+
+@(test)
+player_collects_sorted_qualities_and_honors_default_max_height :: proc(t: ^testing.T) {
+	data := `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+	{"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":128000,"url":"https://media.example/audio"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":640,"height":360,"fps":30,"bitrate":500,"url":"https://media.example/360"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":1280,"height":720,"fps":60,"bitrate":2000,"url":"https://media.example/720"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":804,"fps":30,"bitrate":4000,"url":"https://media.example/1080-wide"},
+	{"mimeType":"video/webm; codecs=\"vp9.2\"","width":3840,"height":2160,"fps":60,"bitrate":15000,"colorInfo":{"transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084"},"url":"https://media.example/2160"}
+	]}}`
+	auto_stream, err := parse_player(data)
+	defer stream_destroy(&auto_stream)
+	testing.expect_value(t, err, .None)
+	testing.expect_value(t, len(auto_stream.qualities), 4)
+	testing.expect_value(t, auto_stream.qualities[0].height, 2160)
+	testing.expect_value(t, auto_stream.qualities[1].height, 804)
+	testing.expect_value(t, auto_stream.qualities[2].height, 720)
+	testing.expect_value(t, auto_stream.qualities[3].height, 360)
+	testing.expect_value(t, auto_stream.url, "https://media.example/2160")
+
+	capped_1080, err_1080 := parse_player(data, max_height = 1080)
+	defer stream_destroy(&capped_1080)
+	testing.expect_value(t, err_1080, .None)
+	testing.expect_value(t, capped_1080.url, "https://media.example/1080-wide")
+
+	capped_720, err_720 := parse_player(data, max_height = 720)
+	defer stream_destroy(&capped_720)
+	testing.expect_value(t, err_720, .None)
+	testing.expect_value(t, capped_720.url, "https://media.example/720")
+
+	// Below the lowest available stream falls back to the lowest available stream.
+	capped_144, err_144 := parse_player(data, max_height = 144)
+	defer stream_destroy(&capped_144)
+	testing.expect_value(t, err_144, .None)
+	testing.expect_value(t, capped_144.url, "https://media.example/360")
+}

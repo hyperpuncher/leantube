@@ -1,7 +1,9 @@
 package youtube
 
+import "../model"
 import "core:encoding/json"
 import "core:mem"
+import "core:slice"
 import "core:strings"
 
 Video_Limit :: struct {
@@ -28,8 +30,35 @@ supported_video :: proc(codec: string, width, height, fps: int, limits: []Video_
 	return false
 }
 
-// Return separate direct sources. Returned strings remain owned by the caller.
-parse_player :: proc(data: string, limits: []Video_Limit = nil) -> (stream: Stream, error: Error) {
+@(private = "file")
+better_video :: proc(a, b: Video_Quality) -> bool {
+	area_a, area_b := i64(a.width) * i64(a.height), i64(b.width) * i64(b.height)
+	if area_a != area_b {return area_a > area_b}
+	if a.fps != b.fps {return a.fps > b.fps}
+	if a.hdr != b.hdr {return a.hdr}
+	return a.bitrate > b.bitrate
+}
+
+// Pick the highest quality within max_height, or the highest overall when max_height <= 0.
+// Falls back to the lowest available stream if every stream exceeds max_height.
+select_quality_index :: proc(qualities: []Video_Quality, max_height: int) -> int {
+	if len(qualities) == 0 {return -1}
+	if max_height <= 0 {return 0}
+	for q, i in qualities {
+		if model.quality_bucket(q.width, q.height) <= max_height {return i}
+	}
+	return len(qualities) - 1
+}
+
+// Return separate direct sources and all supported quality tiers. Returned strings remain owned by the caller.
+parse_player :: proc(
+	data: string,
+	limits: []Video_Limit = nil,
+	max_height: int = 0,
+) -> (
+	stream: Stream,
+	error: Error,
+) {
 	arena: mem.Dynamic_Arena
 	defer mem.dynamic_arena_destroy(&arena)
 	value, err := parse_json(data, &arena)
@@ -52,7 +81,10 @@ parse_player :: proc(data: string, limits: []Video_Limit = nil) -> (stream: Stre
 		}
 	}
 	if audio.url == "" {return {}, .No_Direct_Stream}
-	best_area, best_fps, best_hdr, best_bitrate := f64(0), f64(0), false, f64(0)
+
+	// Keep the best supported stream per resolution bucket.
+	buckets := make(map[int]Video_Quality)
+	defer delete(buckets)
 	for formats in ([]json.Array{adaptive, combined}) {
 		for format in formats {
 			url, _ := field(format, "url").(json.String)
@@ -75,23 +107,39 @@ parse_player :: proc(data: string, limits: []Video_Limit = nil) -> (stream: Stre
 				"COLOR_TRANSFER_CHARACTERISTICS_",
 			)
 			hdr := transfer_name == "SMPTEST2084" || transfer_name == "ARIB_STD_B67"
-			area := width * height
-			better :=
-				area > best_area ||
-				(area == best_area &&
-						(fps > best_fps ||
-								(fps == best_fps &&
-										((hdr && !best_hdr) ||
-												(hdr == best_hdr && bitrate > best_bitrate)))))
-			if !better {continue}
-			stream.url = string(url)
-			stream.width, stream.height, stream.fps = int(width), int(height), int(fps)
-			stream.is_pq = transfer_name == "SMPTEST2084"
-			best_area, best_fps, best_hdr, best_bitrate = area, fps, hdr, bitrate
+			candidate := Video_Quality {
+				url     = string(url),
+				width   = int(width),
+				height  = int(height),
+				fps     = int(fps),
+				bitrate = int(bitrate),
+				is_pq   = transfer_name == "SMPTEST2084",
+				hdr     = hdr,
+			}
+			bucket := model.quality_bucket(candidate.width, candidate.height)
+			if existing, found := buckets[bucket]; !found || better_video(candidate, existing) {
+				buckets[bucket] = candidate
+			}
 		}
 	}
-	if stream.url == "" {delete(audio.url); return {}, .No_Direct_Stream}
-	stream.url = strings.clone(stream.url)
+	if len(buckets) == 0 {delete(audio.url); return {}, .No_Direct_Stream}
+
+	stream.qualities = make([dynamic]Video_Quality, 0, len(buckets))
+	for _, q in buckets {
+		owned := q
+		owned.url = strings.clone(q.url)
+		append(&stream.qualities, owned)
+	}
+	slice.cold_sort_by(stream.qualities[:], proc(a, b: Video_Quality) -> bool {
+		ba := model.quality_bucket(a.width, a.height)
+		bb := model.quality_bucket(b.width, b.height)
+		if ba != bb {return ba > bb}
+		return better_video(a, b)
+	})
+	chosen := stream.qualities[select_quality_index(stream.qualities[:], max_height)]
+	stream.url = strings.clone(chosen.url)
+	stream.width, stream.height, stream.fps = chosen.width, chosen.height, chosen.fps
+	stream.is_pq = chosen.is_pq
 	stream.audio_url = audio.url
 	channel_id, _ := field(field(value, "videoDetails"), "channelId").(json.String)
 	stream.channel_id = strings.clone(string(channel_id))

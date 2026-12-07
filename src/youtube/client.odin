@@ -19,6 +19,16 @@ Error :: enum {
 	Unavailable,
 	No_Direct_Stream,
 }
+Video_Quality :: struct {
+	url:     string,
+	width:   int,
+	height:  int,
+	fps:     int,
+	bitrate: int,
+	is_pq:   bool,
+	hdr:     bool,
+}
+
 Stream :: struct {
 	url:         string,
 	width:       int,
@@ -31,11 +41,19 @@ Stream :: struct {
 	duration_ms: f64,
 	// Playback client that produced the URLs, for diagnostics only.
 	client:      string,
+	qualities:   [dynamic]Video_Quality,
+}
+
+qualities_destroy :: proc(qualities: ^[dynamic]Video_Quality) {
+	for &q in qualities^ {delete(q.url)}
+	delete(qualities^)
+	qualities^ = nil
 }
 
 stream_destroy :: proc(stream: ^Stream) {
 	delete(stream.url); delete(stream.audio_url)
 	delete(stream.channel_id); delete(stream.title)
+	qualities_destroy(&stream.qualities)
 	stream^ = {}
 }
 
@@ -86,17 +104,26 @@ find_node :: proc(value: json.Value, key: string) -> json.Value {
 	return nil
 }
 
+https_image_url :: proc(raw: string) -> (url: string, ok: bool) {
+	if strings.has_prefix(raw, "https://") {return strings.clone(raw), true}
+	if strings.has_prefix(raw, "//") {return strings.concatenate({"https:", raw}), true}
+	return "", false
+}
+
 largest_image :: proc(images: json.Value) -> (url: string) {
 	items, _ := images.(json.Array)
 	best: f64 = -1
+	raw: string
 	for item in items {
 		link, _ := field(item, "url").(json.String)
 		width, _ := numeric(field(item, "width"))
-		if !strings.has_prefix(string(link), "https://") || width <= best {continue}
-		url = string(link)
+		if !(strings.has_prefix(string(link), "https://") ||
+			   strings.has_prefix(string(link), "//")) ||
+		   width <= best {continue}
+		raw = string(link)
 		best = width
 	}
-	url = strings.clone(url)
+	if normalized, ok := https_image_url(raw); ok {url = normalized}
 	return
 }
 
@@ -616,6 +643,7 @@ Player_Request :: #type proc(
 	profile: Profile,
 	visitor_data: string,
 	limits: []Video_Limit,
+	max_height: int = 0,
 ) -> (
 	Stream,
 	Error,
@@ -628,6 +656,7 @@ resolve :: proc(
 	stop_when: proc() -> bool = nil,
 	request: Player_Request = player_request,
 	limits: []Video_Limit = nil,
+	max_height: int = 0,
 ) -> (
 	Stream,
 	Error,
@@ -635,11 +664,11 @@ resolve :: proc(
 	if !video_id_valid(id) {return {}, .Invalid_Response}
 	if stop_when != nil && stop_when() {return {}, .Unavailable}
 	if visitor_data != "" {
-		stream, error := request(client, id, .VisionOS, visitor_data, limits)
+		stream, error := request(client, id, .VisionOS, visitor_data, limits, max_height)
 		if error == .None {return stream, error}
 		if stop_when != nil && stop_when() {return {}, .Unavailable}
 	}
-	return request(client, id, .Android, "", limits)
+	return request(client, id, .Android, "", limits, max_height)
 }
 
 player_request :: proc(
@@ -648,6 +677,7 @@ player_request :: proc(
 	profile: Profile,
 	visitor_data: string = "",
 	limits: []Video_Limit = nil,
+	max_height: int = 0,
 ) -> (
 	Stream,
 	Error,
@@ -695,7 +725,7 @@ player_request :: proc(
 	response, error := api_post(client, "player", body, profile)
 	if error != .None {return {}, error}
 	defer delete(response.body)
-	stream, parse_error := parse_player(string(response.body[:]), limits)
+	stream, parse_error := parse_player(string(response.body[:]), limits, max_height)
 	if parse_error == .None {
 		stream.client = profile == .VisionOS ? "visionos" : "android"
 	}

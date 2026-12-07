@@ -98,3 +98,22 @@ card_meta_joins_views_and_the_relative_date :: proc(t: ^testing.T) {
 	defer delete(only_date)
 	testing.expect_value(t, only_date, "2 years ago")
 }
+
+@(test)
+title_sort_orders_channels_alphabetically_case_insensitively :: proc(t: ^testing.T) {
+	channels := []Video {
+		{title = "Технофильм"},
+		{title = "Ben Awad"},
+		{title = "aantonop"},
+		{title = "Astrum"},
+		{title = "Adam Millard"},
+		{title = "xiaomify"},
+	}
+	sort_titles(channels)
+	testing.expect_value(t, channels[0].title, "aantonop")
+	testing.expect_value(t, channels[1].title, "Adam Millard")
+	testing.expect_value(t, channels[2].title, "Astrum")
+	testing.expect_value(t, channels[3].title, "Ben Awad")
+	testing.expect_value(t, channels[4].title, "xiaomify")
+	testing.expect_value(t, channels[5].title, "Технофильм")
+}
