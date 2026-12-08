@@ -42,6 +42,8 @@ autoscroll_moving :: proc() -> bool {
 	)
 }
 
+scroll_animating :: proc() -> bool {return autoscroll_moving() || touch.inertia_active}
+
 update_autoscroll_cursor :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 	if !autoscroll.active {return}
 	point: clay.Vector2

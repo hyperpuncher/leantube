@@ -290,8 +290,12 @@ play_mpv_embedded :: proc(
 					} else {
 						_ = handle_event(renderer, event)
 					}
+				case .FINGER_DOWN:
+					_ = sdl.HideCursor()
+					_ = handle_event(renderer, event)
 				case .MOUSE_MOTION:
-					if event.motion.xrel != 0 || event.motion.yrel != 0 {
+					if event.motion.which != sdl.TOUCH_MOUSEID &&
+					   (event.motion.xrel != 0 || event.motion.yrel != 0) {
 						_ = sdl.ShowCursor()
 					}
 					_ = handle_event(renderer, event)
@@ -336,7 +340,7 @@ play_mpv_embedded :: proc(
 		}
 
 		hidden = window_hidden(window)
-		if !hidden && (want_video || dirty || !loaded) {
+		if !hidden && (want_video || dirty || !loaded || scroll_animating()) {
 			if loaded || want_video || state.started {
 				_ = sdl.FlushRenderer(renderer)
 				out_w, out_h: c.int

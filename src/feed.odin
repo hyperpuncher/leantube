@@ -50,6 +50,7 @@ clear_catalog :: proc(keep_channel: bool = false) {
 }
 // A new feed starts at its first card, with no stale focus or notice.
 begin_feed :: proc() {
+	stop_touch()
 	channel_focus, rail_focus = false, false
 	restore_selected = -1
 	page += 1

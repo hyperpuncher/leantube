@@ -62,6 +62,7 @@ run_android :: proc() {
 	browsing = true
 	dirty = true
 	return_to_grid = false
+	touch_mode = !sdl.IsTV()
 	sync.atomic_store(&android_backgrounded, 0)
 	sync.atomic_store(&android_device_reset, 0)
 	_ = android.redirect_stdio_to_logcat("LeanTube")
@@ -162,7 +163,7 @@ run_android :: proc() {
 
 	previous_frame := sdl.GetTicks()
 	for running {
-		if return_to_grid {stop_playback()}
+		if return_to_grid {stop_touch(); stop_playback()}
 		hidden := sync.atomic_load(&android_backgrounded) != 0
 		if sync.atomic_exchange(&android_device_reset, 0) != 0 {
 			close_fade()
@@ -228,7 +229,7 @@ run_android :: proc() {
 		expire_toast(now)
 		frame_dt := f32(min(now - previous_frame, 50)) / 1000
 		previous_frame = now
-		if !hidden && (dirty || loading_active()) {
+		if !hidden && (dirty || loading_active() || scroll_animating()) {
 			if !render(renderer, wheel, frame_dt) {break}
 			dirty = false
 		}

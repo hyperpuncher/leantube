@@ -193,8 +193,10 @@ render :: proc(
 	// Each scroll update must have a layout. Idle updates without layouts
 	// make Clay discard the container and its saved scroll position.
 	// Clay multiplies scrollDelta by 10px, so scale wheel notches to ~120 display px.
+	now := sdl.GetTicks()
+	apply_touch_inertia(sdl.GetTicksNS())
 	if browsing {
-		apply_autoscroll(sdl.GetTicks())
+		apply_autoscroll(now)
 		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
 	} else if quality_menu && wheel != 0 {
 		if scroll := clay.GetScrollContainerData(clay.ID("quality-menu-scroll"));

@@ -64,6 +64,7 @@ finish_card_press :: proc(pointer: bool, now: u64) {
 }
 
 poll_card_press :: proc(now: u64) {
+	poll_touch_hold(now)
 	if card_action_done_until != 0 && now >= card_action_done_until {
 		dismiss_card_menu()
 	}

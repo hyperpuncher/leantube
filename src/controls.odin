@@ -44,6 +44,7 @@ controls_pointer :: proc(
 	x, y: f32,
 	down, activate: bool,
 	right_click: bool = false,
+	immediate_card: bool = false,
 ) {
 	point: clay.Vector2
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
@@ -140,7 +141,7 @@ controls_pointer :: proc(
 					if !model.video_is_channel(video) {open_card_menu()}
 				} else if activate {
 					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
-					if !POINTER_CARD_HOLD || model.video_is_channel(video) {
+					if !POINTER_CARD_HOLD || immediate_card || model.video_is_channel(video) {
 						open_selected()
 					} else {
 						begin_card_press(true, sdl.GetTicks())
@@ -201,9 +202,20 @@ TIMELINE_TRACK_HOVER :: 12
 TIMELINE_KNOB :: 18
 TIMELINE_KNOB_HOVER :: 28
 
+player_control_hovered :: proc() -> bool {
+	if clay.PointerOver(clay.ID("player-channel")) ||
+	   clay.PointerOver(clay.ID("quality")) ||
+	   (duration_ms > 0 && timeline_hovered()) {return true}
+	for button in control_buttons {
+		if clay.PointerOver(clay.ID(button.id)) {return true}
+	}
+	return false
+}
+
 timeline_hovered :: proc() -> bool {return(
 		clay.PointerOver(clay.ID("timeline")) ||
-		clay.PointerOver(clay.ID("timeline-knob")) \
+		clay.PointerOver(clay.ID("timeline-knob")) ||
+		seek_preview.active \
 	)}
 
 // The track width depends on the labels beside it, so spans are fractions of
@@ -452,6 +464,7 @@ player_controls_visible :: proc() -> bool {
 		!loaded ||
 		quality_menu ||
 		seek_pending.active ||
+		seek_preview.active ||
 		sdl.GetTicks() < controls_until ||
 		clay.PointerOver(clay.ID("controls")) ||
 		clay.PointerOver(clay.ID("player-header")) \

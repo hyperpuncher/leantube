@@ -261,7 +261,12 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 		channel = card_labels[video.cover_index].channel
 		meta = card_labels[video.cover_index].meta
 	}
-	focused := index == selected && !rail_focus && !channel_focus && !search_editing
+	focused :=
+		index == selected &&
+		!rail_focus &&
+		!channel_focus &&
+		!search_editing &&
+		(!touch_mode || card_menu)
 	muted := focused ? COLOR_HOVER : COLOR_MUTED
 	if shape.is_channel {
 		channel_card(index, metrics, title, meta, focused, muted)
@@ -291,7 +296,8 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 			cornerRadius = corners,
 		},
 		) {
-			if video.id != "" &&
+			if !touch_mode &&
+			   video.id != "" &&
 			   video.browse_id == "" &&
 			   clay.PointerOver(clay.ID("video", u32(index))) {
 				id := clay.ID("watch-later", u32(index))

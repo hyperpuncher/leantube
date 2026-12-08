@@ -144,6 +144,7 @@ switch_player_quality :: proc(stream: yt.Stream, _: ^sdl.Renderer) {
 }
 
 stop_playback :: proc() {
+	stop_touch()
 	clear_player_qualities()
 	browsing = true
 	resolving = false
@@ -172,10 +173,11 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 		if sdl.WaitEventTimeout(&event, wait_ms) {
 			for {
 				#partial switch event.type {
-				case .KEY_DOWN, .WINDOW_MOUSE_ENTER:
+				case .KEY_DOWN, .WINDOW_MOUSE_ENTER, .FINGER_DOWN:
 					_ = sdl.HideCursor()
 				case .MOUSE_MOTION:
-					if event.motion.xrel != 0 || event.motion.yrel != 0 {
+					if event.motion.which != sdl.TOUCH_MOUSEID &&
+					   (event.motion.xrel != 0 || event.motion.yrel != 0) {
 						_ = sdl.ShowCursor()
 					}
 				}
@@ -196,7 +198,7 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 			model.seek_done(&timeline)
 		}
 		hidden = window_hidden(window)
-		if !hidden && (dirty || loading_active() || autoscroll_moving()) {
+		if !hidden && (dirty || loading_active() || scroll_animating()) {
 			assert(render(renderer, wheel), string(sdl.GetError()))
 			dirty = false
 		}

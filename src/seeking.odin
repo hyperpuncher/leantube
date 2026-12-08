@@ -13,6 +13,10 @@ seek_pending: struct {
 	at:        u64,
 	active:    bool,
 }
+seek_preview: struct {
+	target_ms: f64,
+	active:    bool,
+}
 
 queue_seek :: proc(offset_ms: f64) {
 	shown := timeline
@@ -27,11 +31,13 @@ apply_pending_seek :: proc(now: u64) {
 }
 
 shown_position :: proc() -> f64 {
+	if seek_preview.active {return seek_preview.target_ms}
 	return seek_pending.active ? seek_pending.target_ms : model.display_position(timeline)
 }
 
 seek_to :: proc(target: f64) -> bool {
 	seek_pending = {}
+	seek_preview = {}
 	if !player_seek(target) {return false}
 	timeline.seek_target_ms = target
 	if timeline.buffer_end_ms > timeline.buffer_start_ms &&
@@ -49,7 +55,8 @@ auto_skip_sponsor :: proc() {
 	   !loaded ||
 	   paused ||
 	   timeline.seek_target_ms >= 0 ||
-	   seek_pending.active {return}
+	   seek_pending.active ||
+	   seek_preview.active {return}
 	skip_sponsor_at(timeline.position_ms)
 }
 

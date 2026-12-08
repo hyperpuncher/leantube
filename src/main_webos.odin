@@ -154,7 +154,7 @@ main :: proc() {
 	previous_frame := sdl.GetTicks()
 	for running && !window_closing && sync.atomic_load(&interrupted) == 0 {
 		poll_services()
-		if return_to_grid {stop_playback()}
+		if return_to_grid {stop_touch(); stop_playback()}
 		apply_control(window)
 		wheel: f32
 		event: sdl.Event
@@ -180,7 +180,9 @@ main :: proc() {
 		frame_dt := f32(min(now - previous_frame, 50)) / 1000
 		previous_frame = now
 		if !window_visible {running = false}
-		if dirty || loading_active() {if !render(renderer, wheel, frame_dt) {break}; dirty = false}
+		if dirty ||
+		   loading_active() ||
+		   scroll_animating() {if !render(renderer, wheel, frame_dt) {break}; dirty = false}
 	}
 	fmt.println("player stopping")
 }

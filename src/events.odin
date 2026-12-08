@@ -12,10 +12,14 @@ clamp_deadline :: proc(timeout: ^i32, now, deadline: u64) {
 
 // Compute the exact wait until the next UI deadline or animation frame.
 next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = false) -> i32 {
-	if (!hidden && dirty) || return_to_grid || chan.len(network_results) > 0 {return 0}
-	if !hidden && (loading_active() || autoscroll_moving()) {return 16}
+	if (!hidden && (dirty || scroll_animating())) ||
+	   return_to_grid ||
+	   chan.len(network_results) > 0 {return 0}
+	if !hidden && loading_active() {return 16}
 	timeout := idle_cap_ms
 	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
+	if touch.active &&
+	   touch.hold_armed {clamp_deadline(&timeout, now, touch.started_ms + CARD_HOLD_MS)}
 	if card_action_done_until != 0 {clamp_deadline(&timeout, now, card_action_done_until)}
 	if login_screen && !login_waiting && login_next_poll != 0 {
 		clamp_deadline(&timeout, now, login_next_poll)
@@ -35,11 +39,14 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	case .WINDOW_FOCUS_LOST:
 		card_press.active = false
 		stop_autoscroll()
+		stop_touch()
 	case .KEY_DOWN:
 		stop_autoscroll()
+		stop_touch()
 		code := input_key(event.key.raw, event.key.key)
 		ok := code == sdl.K_RETURN || code == sdl.K_KP_ENTER
 		back := code == sdl.K_AC_BACK || code == sdl.K_ESCAPE
+		if !back {touch_mode = false}
 		if (ok || back) && event.key.repeat {return}
 		clay.SetPointerState({-1, -1}, false)
 		if ok && can_press_card() {
@@ -56,13 +63,17 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	case .TEXT_INPUT:
 		if browsing {append_search_text(string(event.text.text))}
 	case .MOUSE_WHEEL:
+		if event.wheel.which == sdl.TOUCH_MOUSEID {return}
 		card_press.active = false
+		stop_touch()
 		if browsing || quality_menu {
 			controls_pointer(renderer, event.wheel.mouse_x, event.wheel.mouse_y, false, false)
 			wheel = event.wheel.y
 			if event.wheel.direction == .FLIPPED {wheel = -wheel}
 		}
 	case .MOUSE_MOTION:
+		if event.motion.which == sdl.TOUCH_MOUSEID {return}
+		touch_mode = false
 		if autoscroll.active {
 			update_autoscroll_cursor(renderer, event.motion.x, event.motion.y)
 		} else {
@@ -75,6 +86,9 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			)
 		}
 	case .MOUSE_BUTTON_DOWN:
+		if event.button.which == sdl.TOUCH_MOUSEID {return}
+		touch_mode = false
+		stop_touch()
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
 			stop_autoscroll()
@@ -99,6 +113,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			key(sdl.K_AC_FORWARD, sdl.GetRenderWindow(renderer))
 		}
 	case .MOUSE_BUTTON_UP:
+		if event.button.which == sdl.TOUCH_MOUSEID {return}
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
 			controls_pointer(renderer, event.button.x, event.button.y, false, false)
@@ -106,6 +121,14 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		case sdl.BUTTON_MIDDLE:
 			stop_autoscroll()
 		}
+	case .FINGER_DOWN:
+		touch_down(renderer, event.tfinger)
+	case .FINGER_MOTION:
+		touch_motion(renderer, event.tfinger)
+	case .FINGER_UP:
+		touch_up(renderer, event.tfinger, false)
+	case .FINGER_CANCELED:
+		touch_up(renderer, event.tfinger, true)
 	}
 	return
 }
