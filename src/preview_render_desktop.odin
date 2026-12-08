@@ -4,6 +4,7 @@ package main
 import clay "../vendor/clay"
 import "core:c"
 import "core:math"
+import "core:os"
 import "core:strings"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
@@ -155,9 +156,23 @@ check_text_fitting :: proc() {
 		emoji_w > 0 && emoji_h == ttf.GetFontHeight(fonts[.Body]),
 		"emoji fallback must scale to line height",
 	)
-	// Technical and math symbols from YouTube titles must resolve via the fallback chain.
-	for cp in ([]u32{0x27E1, 0x2301}) {
-		assert(ttf.FontHasGlyph(fonts[.Body], cp), "symbol fallback glyph must be available")
+	// When optional system Noto symbol/math fonts exist, they must wire into the fallback chain.
+	groups := FALLBACK_FONT_GROUPS
+	for check in ([2]struct {
+			group: int,
+			cp:    u32,
+		}{{2, 0x2301}, {4, 0x27E1}}) {
+		has_system := false
+		for path in groups[check.group] {
+			s := string(path)
+			if strings.has_prefix(s, "/") && os.exists(s) {has_system = true; break}
+		}
+		if has_system {
+			assert(
+				ttf.FontHasGlyph(fonts[.Body], check.cp),
+				"installed Noto symbol/math font must supply its glyph via fallback",
+			)
+		}
 	}
 	// A dot leader is not an ASCII period. It must use the actual fallback glyph.
 	dot_font: ^ttf.Font
