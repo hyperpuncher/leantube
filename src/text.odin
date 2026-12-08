@@ -29,7 +29,7 @@ fonts: [Text_Style]^ttf.Font
 // chip. Keep the offset that puts their ink in the middle instead.
 digit_ink_shift: [Text_Style]i32
 // Preserve fallback order. Relative paths refer to bundled fonts.
-fallback_fonts: [Text_Style][len(FALLBACK_FONT_PATHS)]^ttf.Font
+fallback_fonts: [Text_Style][len(FALLBACK_FONT_GROUPS)]^ttf.Font
 TEXT_CACHE_LIMIT :: 256
 
 Text_Cache_Key :: struct {
@@ -95,29 +95,34 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	GEIST_FONT :: #load("../app/fonts/Geist.ttf")
 	EMOJI_FONT :: #load("../app/fonts/NotoEmoji.ttf")
 	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
-	sources: [len(FALLBACK_FONT_PATHS)]^ttf.Font
-	for path, i in FALLBACK_FONT_PATHS {
-		if string(path) == "" {continue}
-		bundled: []u8
-		switch path {
-		case "fonts/NotoEmoji.ttf":
-			bundled = EMOJI_FONT
-		case "fonts/NotoSansMath.ttf":
-			bundled = MATH_FONT
-		}
-		source: ^ttf.Font
-		if len(bundled) > 0 {
-			if stream := sdl.IOFromConstMem(raw_data(bundled), len(bundled)); stream != nil {
-				source = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))
+	sources: [len(FALLBACK_FONT_GROUPS)]^ttf.Font
+	for group, i in FALLBACK_FONT_GROUPS {
+		for path in group {
+			if string(path) == "" {continue}
+			bundled: []u8
+			switch path {
+			case "fonts/NotoEmoji.ttf":
+				bundled = EMOJI_FONT
+			case "fonts/NotoSansMath.ttf":
+				bundled = MATH_FONT
 			}
-		} else {
-			source = ttf.OpenFont(path, f32(text_sizes[.Body]))
+			source: ^ttf.Font
+			if len(bundled) > 0 {
+				if stream := sdl.IOFromConstMem(raw_data(bundled), len(bundled)); stream != nil {
+					source = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))
+				}
+			} else {
+				source = ttf.OpenFont(path, f32(text_sizes[.Body]))
+			}
+			if source != nil && !ttf.FontIsScalable(source) {
+				ttf.CloseFont(source)
+				source = nil
+			}
+			if source != nil {
+				sources[i] = source
+				break
+			}
 		}
-		if source != nil && !ttf.FontIsScalable(source) {
-			ttf.CloseFont(source)
-			source = nil
-		}
-		sources[i] = source
 	}
 	defer for source in sources {if source != nil {ttf.CloseFont(source)}}
 	for size, style in text_sizes {

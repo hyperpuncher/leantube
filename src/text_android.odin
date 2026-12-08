@@ -3,9 +3,9 @@ package main
 
 // Android ships Noto and Roboto system fonts under /system/fonts.
 // Keep emoji priority and fall back to CJK and Latin scripts.
-FALLBACK_FONT_PATHS :: [?]cstring {
-	"fonts/NotoEmoji.ttf",
-	"/system/fonts/NotoSansCJK-Regular.ttc",
-	"/system/fonts/Roboto-Regular.ttf",
-	"fonts/NotoSansMath.ttf",
+FALLBACK_FONT_GROUPS :: [?][]cstring {
+	{"fonts/NotoEmoji.ttf"},
+	{"/system/fonts/NotoSansCJK-Regular.ttc"},
+	{"/system/fonts/Roboto-Regular.ttf"},
+	{"fonts/NotoSansMath.ttf"},
 }

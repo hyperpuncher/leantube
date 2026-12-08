@@ -155,6 +155,10 @@ check_text_fitting :: proc() {
 		emoji_w > 0 && emoji_h == ttf.GetFontHeight(fonts[.Body]),
 		"emoji fallback must scale to line height",
 	)
+	// Technical and math symbols from YouTube titles must resolve via the fallback chain.
+	for cp in ([]u32{0x27E1, 0x2301}) {
+		assert(ttf.FontHasGlyph(fonts[.Body], cp), "symbol fallback glyph must be available")
+	}
 	// A dot leader is not an ASCII period. It must use the actual fallback glyph.
 	dot_font: ^ttf.Font
 	for fallback in fallback_fonts[.Caption] {
