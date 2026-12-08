@@ -59,9 +59,9 @@ host-qr:
 	mkdir -p "$qr_dir"
 	if [[ ! -f "$qr_dir/qrcodegen.a" || vendor/qrcodegen/qrcodegen.c -nt "$qr_dir/qrcodegen.a" ]]; then
 		if command -v ccache >/dev/null 2>&1; then
-			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		else
-			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+			cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		fi
 		ar rcs "$qr_dir/qrcodegen.a" "$qr_dir/qrcodegen.o"
 	fi

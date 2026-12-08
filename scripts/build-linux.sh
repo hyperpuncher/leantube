@@ -31,9 +31,9 @@ build_host_qr() {
 	mkdir -p "$qr_dir"
 	if [ ! -f "$qr_dir/qrcodegen.a" ] || [ vendor/qrcodegen/qrcodegen.c -nt "$qr_dir/qrcodegen.a" ]; then
 		if command -v ccache >/dev/null 2>&1; then
-			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+			CCACHE_DIR="$PWD/.cache/ccache" ccache cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		else
-			cc -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
+			cc -fPIC -c vendor/qrcodegen/qrcodegen.c -std=c11 -O2 -o "$qr_dir/qrcodegen.o"
 		fi
 		ar rcs "$qr_dir/qrcodegen.a" "$qr_dir/qrcodegen.o"
 	fi
@@ -78,7 +78,7 @@ fi
 
 qr_a="build/arm64-qr/qrcodegen.a"
 if [ ! -f "$qr_a" ] || [ vendor/qrcodegen/qrcodegen.c -nt "$qr_a" ]; then
-	clang "${cc_flags[@]}" -O2 -Ivendor/qrcodegen -c vendor/qrcodegen/qrcodegen.c -o build/arm64-qr/qrcodegen.o
+	clang "${cc_flags[@]}" -fPIC -O2 -Ivendor/qrcodegen -c vendor/qrcodegen/qrcodegen.c -o build/arm64-qr/qrcodegen.o
 	ar rcs "$qr_a" build/arm64-qr/qrcodegen.o
 fi
 
