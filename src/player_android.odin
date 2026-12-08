@@ -10,6 +10,8 @@ import "core:sync"
 import "core:sys/android"
 import sdl "vendor:sdl3"
 
+POINTER_CARD_HOLD :: true
+
 // Flags packed into poll_state[0] by LeanTubeActivity.playerPoll().
 @(private = "file")
 ANDROID_FLAG_READY :: 1 << 0

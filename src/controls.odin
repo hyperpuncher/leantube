@@ -39,7 +39,12 @@ control_button :: proc(button: Control_Button) {
 	) {icon(button.icon, 28, hovered ? nil : &stepper_muted)}
 }
 
-controls_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, activate: bool) {
+controls_pointer :: proc(
+	renderer: ^sdl.Renderer,
+	x, y: f32,
+	down, activate: bool,
+	right_click: bool = false,
+) {
 	point: clay.Vector2
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
 	clay.SetPointerState(point, down)
@@ -130,9 +135,12 @@ controls_pointer :: proc(renderer: ^sdl.Renderer, x, y: f32, down, activate: boo
 				selected = i
 				rail_focus = false
 				channel_focus = false
-				if activate {
+				if right_click {
 					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
-					if model.video_is_channel(video) {
+					if !model.video_is_channel(video) {open_card_menu()}
+				} else if activate {
+					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
+					if !POINTER_CARD_HOLD || model.video_is_channel(video) {
 						open_selected()
 					} else {
 						begin_card_press(true, sdl.GetTicks())

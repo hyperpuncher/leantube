@@ -194,6 +194,7 @@ render :: proc(
 	// make Clay discard the container and its saved scroll position.
 	// Clay multiplies scrollDelta by 10px, so scale wheel notches to ~120 display px.
 	if browsing {
+		apply_autoscroll(sdl.GetTicks())
 		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
 	} else if quality_menu && wheel != 0 {
 		if scroll := clay.GetScrollContainerData(clay.ID("quality-menu-scroll"));
@@ -442,5 +443,6 @@ render_commands :: proc(
 			if !sdl.SetRenderClipRect(renderer, &clips[clip_depth - 1]) {return false}
 		}
 	}
+	if !render_autoscroll_indicator(renderer) {return false}
 	return sdl.RenderPresent(renderer)
 }

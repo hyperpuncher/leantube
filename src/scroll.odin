@@ -1,6 +1,111 @@
 package main
 
 import clay "../vendor/clay"
+import "core:math"
+import sdl "vendor:sdl3"
+
+AUTOSCROLL_DEADZONE :: 12
+AUTOSCROLL_MAX_SPEED :: 4500
+
+autoscroll: struct {
+	active:         bool,
+	anchor, cursor: clay.Vector2,
+	last_ms:        u64,
+}
+
+begin_autoscroll :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+	if !browsing || card_menu || settings_open || account_menu || login_screen || search_editing {
+		return
+	}
+	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
+	if !scroll.found ||
+	   scroll.scrollPosition == nil ||
+	   scroll.contentDimensions.height <= scroll.scrollContainerDimensions.height {
+		return
+	}
+	point: clay.Vector2
+	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
+	clay.SetPointerState({-1, -1}, false)
+	autoscroll = {
+		active  = true,
+		anchor  = point,
+		cursor  = point,
+		last_ms = sdl.GetTicks(),
+	}
+	dirty = true
+}
+
+autoscroll_moving :: proc() -> bool {
+	return(
+		autoscroll.active &&
+		abs(autoscroll.cursor[1] - autoscroll.anchor[1]) > scaled(AUTOSCROLL_DEADZONE) \
+	)
+}
+
+update_autoscroll_cursor :: proc(renderer: ^sdl.Renderer, x, y: f32) {
+	if !autoscroll.active {return}
+	point: clay.Vector2
+	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
+	was_moving := autoscroll_moving()
+	autoscroll.cursor = point
+	if autoscroll_moving() {
+		if !was_moving {autoscroll.last_ms = sdl.GetTicks()}
+		dirty = true
+	}
+}
+
+stop_autoscroll :: proc() {
+	if !autoscroll.active {return}
+	autoscroll.active = false
+	dirty = true
+}
+
+apply_autoscroll :: proc(now: u64) {
+	if !autoscroll.active {return}
+	if !browsing || card_menu || settings_open || account_menu || login_screen || search_editing {
+		autoscroll.active = false
+		return
+	}
+	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
+	if !scroll.found || scroll.scrollPosition == nil {
+		autoscroll.active = false
+		return
+	}
+	dt := f32(min(now - autoscroll.last_ms, 50)) / 1000
+	autoscroll.last_ms = now
+	if dt <= 0 {return}
+	dy := autoscroll.cursor[1] - autoscroll.anchor[1]
+	deadzone := scaled(AUTOSCROLL_DEADZONE)
+	if abs(dy) <= deadzone {return}
+	excess := (abs(dy) - deadzone) / max(ui_scale, 0.25)
+	speed := min(scaled(excess * 4.5 + excess * excess * 0.018), scaled(AUTOSCROLL_MAX_SPEED))
+	delta := (dy > 0 ? -speed : speed) * dt
+	limit := max(f32(0), scroll.contentDimensions.height - scroll.scrollContainerDimensions.height)
+	scroll.scrollPosition^[1] = clamp(scroll.scrollPosition^[1] + delta, -limit, 0)
+}
+
+render_autoscroll_indicator :: proc(renderer: ^sdl.Renderer) -> bool {
+	if !autoscroll.active || !browsing {return true}
+	size := scaled(36)
+	outer := sdl.FRect {
+		math.round(autoscroll.anchor[0] - size / 2),
+		math.round(autoscroll.anchor[1] - size / 2),
+		size,
+		size,
+	}
+	bg := clay.Color{24, 24, 24, 215}
+	if !rounded_shape(renderer, outer, clay.CornerRadiusAll(size / 2), bg) {return false}
+	glyph := render_assets.icons[.Move_Vertical]
+	if glyph == nil {return true}
+	icon_size := scaled(22)
+	dst := sdl.FRect {
+		math.round(autoscroll.anchor[0] - icon_size / 2),
+		math.round(autoscroll.anchor[1] - icon_size / 2),
+		icon_size,
+		icon_size,
+	}
+	return sdl.RenderTexture(renderer, glyph, nil, &dst)
+}
 
 // Rows are virtualized, so reveal from row geometry instead of element bounds.
 reveal_selected_video :: proc() -> bool {

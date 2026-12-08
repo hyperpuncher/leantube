@@ -7,6 +7,7 @@ import "core:fmt"
 import sdl "vendor:sdl3"
 
 DEV_SMOKE :: #config(DEV_SMOKE, false)
+POINTER_CARD_HOLD :: false
 
 start_text_input :: proc(window: ^sdl.Window) -> bool {return(
 		window == nil ||
@@ -195,7 +196,7 @@ run_dev :: proc(renderer: ^sdl.Renderer) {
 			model.seek_done(&timeline)
 		}
 		hidden = window_hidden(window)
-		if !hidden && (dirty || loading_active()) {
+		if !hidden && (dirty || loading_active() || autoscroll_moving()) {
 			assert(render(renderer, wheel), string(sdl.GetError()))
 			dirty = false
 		}

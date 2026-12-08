@@ -13,7 +13,7 @@ clamp_deadline :: proc(timeout: ^i32, now, deadline: u64) {
 // Compute the exact wait until the next UI deadline or animation frame.
 next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = false) -> i32 {
 	if (!hidden && dirty) || return_to_grid || chan.len(network_results) > 0 {return 0}
-	if !hidden && loading_active() {return 16}
+	if !hidden && (loading_active() || autoscroll_moving()) {return 16}
 	timeout := idle_cap_ms
 	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
 	if card_action_done_until != 0 {clamp_deadline(&timeout, now, card_action_done_until)}
@@ -34,7 +34,9 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		dirty = true
 	case .WINDOW_FOCUS_LOST:
 		card_press.active = false
+		stop_autoscroll()
 	case .KEY_DOWN:
+		stop_autoscroll()
 		code := input_key(event.key.raw, event.key.key)
 		ok := code == sdl.K_RETURN || code == sdl.K_KP_ENTER
 		back := code == sdl.K_AC_BACK || code == sdl.K_ESCAPE
@@ -61,28 +63,48 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			if event.wheel.direction == .FLIPPED {wheel = -wheel}
 		}
 	case .MOUSE_MOTION:
-		controls_pointer(
-			renderer,
-			event.motion.x,
-			event.motion.y,
-			.LEFT in event.motion.state,
-			false,
-		)
+		if autoscroll.active {
+			update_autoscroll_cursor(renderer, event.motion.x, event.motion.y)
+		} else {
+			controls_pointer(
+				renderer,
+				event.motion.x,
+				event.motion.y,
+				.LEFT in event.motion.state,
+				false,
+			)
+		}
 	case .MOUSE_BUTTON_DOWN:
 		switch event.button.button {
 		case sdl.BUTTON_LEFT:
+			stop_autoscroll()
 			controls_pointer(renderer, event.button.x, event.button.y, true, true)
+		case sdl.BUTTON_MIDDLE:
+			card_press.active = false
+			begin_autoscroll(renderer, event.button.x, event.button.y)
+		case sdl.BUTTON_RIGHT:
+			stop_autoscroll()
+			card_press.active = false
+			if browsing {
+				if card_menu {close_card_menu()}
+				controls_pointer(renderer, event.button.x, event.button.y, false, false, true)
+			}
 		case sdl.BUTTON_X1:
+			stop_autoscroll()
 			card_press.active = false
 			key(sdl.K_AC_BACK, sdl.GetRenderWindow(renderer))
 		case sdl.BUTTON_X2:
+			stop_autoscroll()
 			card_press.active = false
 			key(sdl.K_AC_FORWARD, sdl.GetRenderWindow(renderer))
 		}
 	case .MOUSE_BUTTON_UP:
-		if event.button.button == sdl.BUTTON_LEFT {
+		switch event.button.button {
+		case sdl.BUTTON_LEFT:
 			controls_pointer(renderer, event.button.x, event.button.y, false, false)
 			finish_card_press(true, sdl.GetTicks())
+		case sdl.BUTTON_MIDDLE:
+			stop_autoscroll()
 		}
 	}
 	return

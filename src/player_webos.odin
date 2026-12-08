@@ -13,6 +13,8 @@ import "core:strings"
 import "core:sync"
 import sdl "vendor:sdl3"
 
+POINTER_CARD_HOLD :: true
+
 native_video_codec :: proc(codec: string) -> cstring {
 	switch codec {
 	case "h264":
