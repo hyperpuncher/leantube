@@ -8,6 +8,7 @@ import sdl "vendor:sdl3"
 view_width, view_height: f32
 ui_scale: f32 = 1
 grid_columns: int = 3
+view_settle_frames: int
 
 // Design spacing is in display units. Clay and SDL draw in native pixels.
 scaled :: proc(value: f32) -> f32 {return value * ui_scale}
@@ -48,6 +49,7 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 			grid_columns = max(1, int((view_width - scaled(208) + scaled(32)) / scaled(480 + 32)))
 		}
 		library_focus_pending = true
+		view_settle_frames = max(view_settle_frames, 2)
 	}
 	return true
 }

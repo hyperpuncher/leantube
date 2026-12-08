@@ -42,7 +42,11 @@ autoscroll_moving :: proc() -> bool {
 	)
 }
 
-scroll_animating :: proc() -> bool {return autoscroll_moving() || touch.inertia_active}
+scroll_animating :: proc() -> bool {return(
+		autoscroll_moving() ||
+		touch.inertia_active ||
+		view_settle_frames > 0 \
+	)}
 
 update_autoscroll_cursor :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 	if !autoscroll.active {return}

@@ -34,7 +34,14 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	#partial switch event.type {
 	case .QUIT:
 		running = false
-	case .WINDOW_EXPOSED, .WINDOW_PIXEL_SIZE_CHANGED:
+	case .WINDOW_EXPOSED, .WINDOW_RESTORED:
+		dirty = true
+	case .WINDOW_RESIZED,
+	     .WINDOW_PIXEL_SIZE_CHANGED,
+	     .WINDOW_DISPLAY_SCALE_CHANGED,
+	     .DISPLAY_ORIENTATION:
+		stop_touch()
+		view_settle_frames = max(view_settle_frames, 2)
 		dirty = true
 	case .WINDOW_FOCUS_LOST:
 		card_press.active = false

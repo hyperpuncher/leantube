@@ -170,6 +170,7 @@ render :: proc(
 	clear_background: bool = true,
 ) -> bool {
 	if !refresh_view(renderer) {return false}
+	if view_settle_frames > 0 {view_settle_frames -= 1}
 	if login_screen {
 		if login_code != "" {_ = ensure_login_qr(renderer)}
 		if !set_color(renderer, COLOR_BACKGROUND) || !sdl.RenderClear(renderer) {return false}
