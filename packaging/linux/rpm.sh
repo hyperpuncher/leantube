@@ -59,7 +59,7 @@ cp -a "$topdir/stage/." "%{buildroot}/"
 %files
 /usr/bin/leantube
 /usr/share/applications/leantube.desktop
-/usr/share/icons/hicolor/130x130/apps/leantube.png
+/usr/share/icons/hicolor/scalable/apps/leantube.svg
 %dir /usr/share/licenses/leantube
 %license /usr/share/licenses/leantube/LICENSE
 %license /usr/share/licenses/leantube/fonts.txt

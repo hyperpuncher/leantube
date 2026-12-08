@@ -8,7 +8,7 @@ mkdir -p "$(dirname "$out")"
 tar --zstd -cf "$out" \
 	"$bin" \
 	app/linux/leantube.desktop \
-	app/large-icon.png \
+	app/linux/leantube.svg \
 	packaging/linux/install.sh \
 	LICENSE \
 	app/fonts/OFL.txt \

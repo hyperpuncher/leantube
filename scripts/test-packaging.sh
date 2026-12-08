@@ -37,7 +37,7 @@ for package in leantube-bin leantube-git; do
 	test -x "$root/usr/bin/leantube"
 	if grep -q 'not found' < <(ldd "$root/usr/bin/leantube"); then exit 1; fi
 	test -f "$root/usr/share/applications/leantube.desktop"
-	test -f "$root/usr/share/icons/hicolor/130x130/apps/leantube.png"
+	test -f "$root/usr/share/icons/hicolor/scalable/apps/leantube.svg"
 	for license in LICENSE fonts.txt icons.txt qrcodegen.txt clay.txt; do
 		test -s "$root/usr/share/licenses/$package/$license"
 	done
