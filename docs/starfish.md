@@ -31,10 +31,10 @@ class layouts or vtables into Odin.
 
 | call or load option                  | contract used by LeanTube                                                                                                                 |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `Seek`                               | JSON `position` is in milliseconds. `retainLastRenderedFrame:true` keeps the previous picture during a seek. webOS 3.x takes plain ms.    |
+| `Seek`                               | plain integer milliseconds on every firmware (webOS 3.5 parses with `g_ascii_strtoll` and rejects JSON).                                  |
 | load `option.seekMode`               | `"keep-rate"` prevents an explicit seek from resetting the selected playback rate.                                                        |
 | load `option.transmission.trickType` | `"client-side"` avoids an unwanted pipeline seek when changing the rate.                                                                  |
-| load `esInfo.ptsToDecode`            | initial target in nanoseconds, not the millisecond unit of `Seek.position`.                                                               |
+| load `esInfo.ptsToDecode`            | initial target in nanoseconds, not the millisecond unit of `Seek`.                                                                        |
 | load `aacInfo.frequency`             | original sample rate in kHz; `profile:2` and `format:"adts"` describe AAC-LC framing, not transcoding.                                    |
 | `SetPlayRate`                        | JSON `playRate` is a multiplier. `audioOutput:true` requests audio output during rate changes.                                            |
 | `Feed`                               | `bufferAddr` is a hexadecimal address string, `bufferSize` is bytes, `pts` is nanoseconds, and `esData` is 1 for video or 2 for audio.    |
@@ -52,21 +52,11 @@ is not implemented. stopping or changing the video unloads the pipeline.
 
 ## evidence and limits
 
-read-only inspection of the tested TV's `Seek` implementation found the JSON
-`position` and `retainLastRenderedFrame` fields. these options are not described
-by the SDK's `Seek(const char *millis)` declaration. captures verified retained
-pictures, and source-frame comparisons verified rate preservation. 4k SDR and
-4k60 PQ HDR playback and seeking were checked. callback counts and successful
-service replies alone are not display or speed proof.
-
 webOS 3.5 `Seek` parses its message with `g_ascii_strtoll`, so JSON seeks to 0
-and stalls playback.
-
-the broader investigation found 33 SDK member declarations, 91 runtime member
-names, 34 SDK events, and 137 `option.*` strings across the copied Starfish and
-player-factory libraries. these are different evidence levels, not a complete
-JSON schema. useful research candidates include `Preload`, `SelectTrack`, and
-`renderPrerolledFrame`, but they are not verified application contracts.
+and stalls playback. LeanTube passes plain milliseconds on every firmware, and
+the B9 retains the last picture until the new frame arrives. 4k SDR and 4k60 PQ
+HDR playback and seeking were checked with displayed-frame captures. callback
+counts and successful service replies alone are not display or speed proof.
 
 SDK declarations and installed exports differ. for example, the copied library
 has no `getVideoRenderQueueLength`, `getAudioBufferSize`, or `setHdrInfo` export.
