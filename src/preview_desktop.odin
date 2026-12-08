@@ -657,7 +657,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(selected == len(catalog.videos) - 1)
 	assert(running)
 	check_card_menu_ui(renderer, surface)
-	check_touch_ui(renderer)
+	check_touch_ui(renderer, surface)
 	check_channel_ui(renderer, surface)
 	check_channels_ui(renderer, surface)
 	check_settings_ui(renderer, surface)

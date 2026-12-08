@@ -200,17 +200,8 @@ render :: proc(
 		apply_autoscroll(now)
 		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
 	} else if quality_menu && wheel != 0 {
-		if scroll := clay.GetScrollContainerData(clay.ID("quality-menu-scroll"));
-		   scroll.found && scroll.scrollPosition != nil {
-			limit := max(
-				f32(0),
-				scroll.contentDimensions.height - scroll.scrollContainerDimensions.height,
-			)
-			scroll.scrollPosition^[1] = clamp(
-				scroll.scrollPosition^[1] + wheel * scaled(120),
-				-limit,
-				0,
-			)
+		if pos, limit, ok := scroll_bounds(clay.ID("quality-menu-scroll")); ok {
+			pos^ = clamp(pos^ + wheel * scaled(120), -limit, 0)
 		}
 	}
 	controls_visible := !browsing && player_controls_visible()

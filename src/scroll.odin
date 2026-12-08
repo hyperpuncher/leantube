@@ -13,16 +13,29 @@ autoscroll: struct {
 	last_ms:        u64,
 }
 
+library_interactive :: proc() -> bool {
+	return(
+		browsing &&
+		!card_menu &&
+		!settings_open &&
+		!account_menu &&
+		!login_screen &&
+		!search_editing \
+	)
+}
+
+scroll_bounds :: proc(id: clay.ElementId) -> (pos: ^f32, limit: f32, ok: bool) {
+	if id == {} {return}
+	scroll := clay.GetScrollContainerData(id)
+	if !scroll.found || scroll.scrollPosition == nil {return}
+	limit = max(f32(0), scroll.contentDimensions.height - scroll.scrollContainerDimensions.height)
+	if limit <= 0 {return}
+	return &scroll.scrollPosition^[1], limit, true
+}
+
 begin_autoscroll :: proc(renderer: ^sdl.Renderer, x, y: f32) {
-	if !browsing || card_menu || settings_open || account_menu || login_screen || search_editing {
-		return
-	}
-	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
-	if !scroll.found ||
-	   scroll.scrollPosition == nil ||
-	   scroll.contentDimensions.height <= scroll.scrollContainerDimensions.height {
-		return
-	}
+	if !library_interactive() {return}
+	if _, _, ok := scroll_bounds(clay.ID("library-scroll")); !ok {return}
 	point: clay.Vector2
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
 	clay.SetPointerState({-1, -1}, false)
@@ -68,15 +81,9 @@ stop_autoscroll :: proc() {
 
 apply_autoscroll :: proc(now: u64) {
 	if !autoscroll.active {return}
-	if !browsing || card_menu || settings_open || account_menu || login_screen || search_editing {
-		autoscroll.active = false
-		return
-	}
-	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
-	if !scroll.found || scroll.scrollPosition == nil {
-		autoscroll.active = false
-		return
-	}
+	if !library_interactive() {autoscroll.active = false; return}
+	pos, limit, ok := scroll_bounds(clay.ID("library-scroll"))
+	if !ok {autoscroll.active = false; return}
 	dt := f32(min(now - autoscroll.last_ms, 50)) / 1000
 	autoscroll.last_ms = now
 	if dt <= 0 {return}
@@ -86,8 +93,7 @@ apply_autoscroll :: proc(now: u64) {
 	excess := (abs(dy) - deadzone) / max(ui_scale, 0.25)
 	speed := min(scaled(excess * 4.5 + excess * excess * 0.018), scaled(AUTOSCROLL_MAX_SPEED))
 	delta := (dy > 0 ? -speed : speed) * dt
-	limit := max(f32(0), scroll.contentDimensions.height - scroll.scrollContainerDimensions.height)
-	scroll.scrollPosition^[1] = clamp(scroll.scrollPosition^[1] + delta, -limit, 0)
+	pos^ = clamp(pos^ + delta, -limit, 0)
 }
 
 render_autoscroll_indicator :: proc(renderer: ^sdl.Renderer) -> bool {

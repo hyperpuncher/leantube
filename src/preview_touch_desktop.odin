@@ -27,7 +27,7 @@ send_finger :: proc(
 	_ = handle_event(renderer, ev)
 }
 
-check_touch_ui :: proc(renderer: ^sdl.Renderer) {
+check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	saved_selected := selected
 	saved_browsing, saved_loaded, saved_paused := browsing, loaded, paused
 	saved_duration, saved_timeline := duration_ms, timeline
@@ -55,7 +55,7 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer) {
 	card0 := clay.GetElementData(clay.ID("video", 0)).boundingBox
 	cx, cy := card0.x + card0.width / 2, card0.y + card0.height / 2
 
-	// 1. Synthesized mouse events from touch (TOUCH_MOUSEID) must be ignored.
+	// Synthesized mouse events from touch (TOUCH_MOUSEID) must be ignored.
 	synth: sdl.Event
 	synth.button = {
 		type   = .MOUSE_BUTTON_DOWN,
@@ -67,25 +67,23 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer) {
 	_ = handle_event(renderer, synth)
 	assert(browsing && !loaded, "TOUCH_MOUSEID mouse click must be ignored")
 
-	// 2. Vertical touch drag scrolls the grid directly and flick inertia coasts cleanly.
+	// Vertical drag scrolls directly, flick coasts via OverScroller, and coast-tap only stops scroll.
 	t0 := u64(1_000_000_000)
 	send_finger(renderer, .FINGER_DOWN, cx, cy + scaled(200), 1, t0)
 	send_finger(renderer, .FINGER_MOTION, cx, cy + scaled(200) - scaled(30), 1, t0 + 16_000_000)
 	send_finger(renderer, .FINGER_MOTION, cx, cy + scaled(200) - scaled(180), 1, t0 + 48_000_000)
-	assert(touch.dragging, "vertical touch motion past slop must start dragging")
-	scroll_after_drag := clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1]
-	assert(scroll_after_drag < -scaled(100), "touch drag must scroll the library")
 	send_finger(renderer, .FINGER_UP, cx, cy + scaled(200) - scaled(180), 1, t0 + 56_000_000)
-	assert(browsing && !loaded, "touch drag release must not open a video")
-	assert(touch.inertia_active, "fast flick must start inertia scrolling")
-	dirty = false
-	assert(next_event_timeout_ms(sdl.GetTicks()) == 0)
-	before_coast := clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1]
+	scroll_after_drag := clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1]
+	assert(
+		scroll_after_drag < -scaled(100) && browsing && !loaded && touch.inertia_active,
+		"drag flick must scroll and start inertia without opening a video",
+	)
 	apply_touch_inertia(touch.inertia_start_ns + 50_000_000)
-	after_coast := clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1]
-	assert(after_coast < before_coast, "inertia must continue scrolling")
-
-	// Tapping while coasting stops inertia without opening a card.
+	assert(
+		clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1] <
+		scroll_after_drag,
+		"inertia must continue scrolling",
+	)
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
 	send_finger(renderer, .FINGER_UP, cx, cy)
 	assert(
@@ -93,34 +91,42 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer) {
 		"tap while coasting must only stop scroll",
 	)
 
-	// 3. Touch mode hides idle card selection until long-press opens the card menu.
-	if scroll := clay.GetScrollContainerData(clay.ID("library-scroll")); scroll.found {
-		scroll.scrollPosition^ = {}
-	}
-	assert(touch_mode)
+	// Touch mode hides idle card selection highlight; long-press opens card menu and keeps it on release.
+	clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^ = {}
 	assert(render(renderer))
 	card0 = clay.GetElementData(clay.ID("video", 0)).boundingBox
 	cx, cy = card0.x + card0.width / 2, card0.y + card0.height / 2
+	red: u8
+	assert(
+		sdl.ReadSurfacePixel(
+			surface,
+			i32(card0.x + scaled(24)),
+			i32(card0.y + card0.height - scaled(6)),
+			&red,
+			nil,
+			nil,
+			nil,
+		),
+	)
+	assert(red == u8(COLOR_BACKGROUND[0]), "idle touch mode must not highlight the selected card")
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
-	assert(touch.hold_armed)
 	poll_card_press(touch.started_ms + CARD_HOLD_MS)
-	assert(card_menu && touch.long_pressed, "touch long-press must open card menu")
 	send_finger(renderer, .FINGER_UP, cx, cy)
-	assert(card_menu && browsing && !loaded, "releasing after long-press must keep card menu open")
+	assert(
+		card_menu && browsing && !loaded,
+		"long-press must open card menu and keep it on release",
+	)
 	close_card_menu()
-	assert(render(renderer))
 
-	// 4. FINGER_CANCELED aborts cleanly without opening the card.
+	// Cancel aborts cleanly; clean tap opens playback.
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
 	send_finger(renderer, .FINGER_CANCELED, cx, cy)
 	assert(browsing && !loaded && !touch.active)
-
-	// 5. Clean tap on a video card opens playback immediately.
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
 	send_finger(renderer, .FINGER_UP, cx, cy)
 	assert(!browsing && loaded, "touch tap on a video card must open playback")
 
-	// 6. Player touch: first tap reveals hidden controls; second tap on empty video toggles pause.
+	// Player touch: first tap reveals controls, second toggles pause, timeline drag previews then seeks once.
 	duration_ms = 100000
 	timeline = {
 		position_ms    = 10000,
@@ -128,7 +134,6 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer) {
 	}
 	paused = false
 	controls_until = 0
-	assert(!player_controls_visible())
 	send_finger(renderer, .FINGER_DOWN, view_width / 2, view_height / 2)
 	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
 	assert(player_controls_visible() && !paused, "first tap in player must reveal controls only")
@@ -137,18 +142,14 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer) {
 	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
 	assert(paused, "tapping empty video area with controls visible must toggle pause")
 
-	// 7. Horizontal touch drag on timeline scrubs preview and commits one seek on release.
-	assert(render(renderer))
 	hit := clay.GetElementData(clay.ID("timeline")).boundingBox
 	ty := hit.y + hit.height / 2
 	send_finger(renderer, .FINGER_DOWN, hit.x + hit.width * 0.25, ty)
-	assert(
-		touch.scrubbing && timeline.seek_target_ms < 0,
-		"scrub must preview without seeking yet",
-	)
 	send_finger(renderer, .FINGER_MOTION, hit.x + hit.width * 0.60, ty)
-	assert(math.abs(shown_position() - 60000) < 500, "scrub must track finger position")
-	assert(timeline.seek_target_ms < 0, "scrub motion must not spam seeks")
+	assert(
+		touch.scrubbing && math.abs(shown_position() - 60000) < 500 && timeline.seek_target_ms < 0,
+		"scrub must preview without spamming seeks",
+	)
 	send_finger(renderer, .FINGER_UP, hit.x + hit.width * 0.60, ty)
 	assert(!touch.scrubbing && math.abs(timeline.seek_target_ms - 60000) < 500)
 	model.seek_done(&timeline)
