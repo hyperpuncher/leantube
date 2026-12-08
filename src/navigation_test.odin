@@ -78,3 +78,51 @@ remote_navigation_respects_reordered_and_hidden_sections :: proc(t: ^testing.T) 
 	navigation_key(sdl.K_DOWN, nil)
 	testing.expect_value(t, rail_cursor, .Settings)
 }
+
+@(test)
+hjkl_navigates_and_space_does_not_select_while_browsing :: proc(t: ^testing.T) {
+	old_browsing, old_loaded, old_paused := browsing, loaded, paused
+	old_selected, old_columns := selected, grid_columns
+	old_focus, old_cursor, old_active := rail_focus, rail_cursor, rail_active
+	old_search, old_account, old_login := search_editing, account_menu, login_screen
+	old_settings, old_card_menu, old_catalog := settings_open, card_menu, catalog
+	defer {
+		browsing, loaded, paused = old_browsing, old_loaded, old_paused
+		selected, grid_columns = old_selected, old_columns
+		rail_focus, rail_cursor, rail_active = old_focus, old_cursor, old_active
+		search_editing, account_menu, login_screen = old_search, old_account, old_login
+		settings_open, card_menu = old_settings, old_card_menu
+		delete(catalog.videos)
+		catalog = old_catalog
+	}
+	catalog = {}
+	resize(&catalog.videos, 6)
+	browsing, loaded, paused = true, false, false
+	search_editing, account_menu, login_screen, settings_open, card_menu =
+		false, false, false, false, false
+	rail_focus, rail_cursor, rail_active = false, .Subscriptions, .Subscriptions
+	grid_columns, selected = 3, 0
+
+	key(sdl.K_L, nil, sdl.KMOD_CTRL)
+	testing.expect_value(t, selected, 0)
+	key(sdl.K_L)
+	testing.expect_value(t, selected, 1)
+	key(sdl.K_J)
+	testing.expect_value(t, selected, 4)
+	key(sdl.K_K)
+	testing.expect_value(t, selected, 1)
+	key(sdl.K_H)
+	testing.expect_value(t, selected, 0)
+	key(sdl.K_H)
+	testing.expect(t, rail_focus)
+
+	// Space must not activate rail items or cards while browsing.
+	rail_cursor = .Settings
+	key(sdl.K_SPACE)
+	testing.expect(t, !settings_open)
+
+	// Space still toggles pause during playback.
+	browsing = false
+	key(sdl.K_SPACE)
+	testing.expect(t, paused)
+}

@@ -5,6 +5,21 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {}) {
+	code := code
+	if !search_editing &&
+	   mods & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) == {} &&
+	   (browsing || quality_menu || card_menu || settings_open || account_menu || login_screen) {
+		switch code {
+		case sdl.K_H:
+			code = sdl.K_LEFT
+		case sdl.K_J:
+			code = sdl.K_DOWN
+		case sdl.K_K:
+			code = sdl.K_UP
+		case sdl.K_L:
+			code = sdl.K_RIGHT
+		}
+	}
 	if card_menu {card_menu_key(code); return}
 	if settings_open {settings_key(code); return}
 	if account_menu {
@@ -17,7 +32,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			account_menu_selected = max(0, account_menu_selected - 1)
 		case sdl.K_DOWN:
 			account_menu_selected = min(last, account_menu_selected + 1)
-		case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			if account_menu_selected < len(auth_accounts) {
 				activate_account(account_menu_selected)
 			} else if add && account_menu_selected == len(auth_accounts) {
@@ -36,7 +51,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			leave_login(window)
 		case sdl.K_UP, sdl.K_DOWN, sdl.K_TAB:
 			if login_failed() {login_retry_selected = !login_retry_selected}
-		case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			if login_retry_selected {retry_login()} else {leave_login(window)}
 		}
 		dirty = true
@@ -56,7 +71,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 			if rail_active == .Playlists && strings.has_prefix(browse_id, "VL") {
 				start_browse(NAV_ITEMS[.Playlists].browse_id)
 			}
-		case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			open_selected()
 		case sdl.K_LEFT:
 			selected = model.grid_move(selected, len(catalog.videos), -1, 0, grid_columns)

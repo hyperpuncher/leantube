@@ -190,7 +190,7 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 		case sdl.K_DOWN:
 			channel_focus = false
 			library_focus_pending = true
-		case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			activate_channel_option(channel_cursor)
 		case:
 			return false

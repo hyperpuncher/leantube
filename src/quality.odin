@@ -114,7 +114,7 @@ quality_menu_key :: proc(code: sdl.Keycode) {
 		quality_focus_pending = true
 		show_player_controls()
 		dirty = true
-	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		requested_quality_index = quality_menu_selected
 		quality_menu = false
 		show_player_controls()

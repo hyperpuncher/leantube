@@ -66,7 +66,7 @@ settings_key :: proc(code: sdl.Keycode) {
 				_ = save_config()
 			}
 		}
-	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		switch settings_selected {
 		case 0:
 			config_cycle_default_section(1)

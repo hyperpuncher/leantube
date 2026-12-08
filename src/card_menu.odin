@@ -236,7 +236,7 @@ card_menu_key :: proc(code: sdl.Keycode) {
 	case sdl.K_DOWN:
 		card_menu_selected = min(len(card_menu_actions) - 1, card_menu_selected + 1)
 		card_menu_focus_pending = true
-	case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		activate_card_action()
 	}
 	dirty = true

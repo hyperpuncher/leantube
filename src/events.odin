@@ -36,7 +36,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		card_press.active = false
 	case .KEY_DOWN:
 		code := input_key(event.key.raw, event.key.key)
-		ok := code == sdl.K_RETURN || code == sdl.K_KP_ENTER || code == sdl.K_SPACE
+		ok := code == sdl.K_RETURN || code == sdl.K_KP_ENTER
 		back := code == sdl.K_AC_BACK || code == sdl.K_ESCAPE
 		if (ok || back) && event.key.repeat {return}
 		clay.SetPointerState({-1, -1}, false)
@@ -48,7 +48,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 		}
 	case .KEY_UP:
 		code := input_key(event.key.raw, event.key.key)
-		if code == sdl.K_RETURN || code == sdl.K_KP_ENTER || code == sdl.K_SPACE {
+		if code == sdl.K_RETURN || code == sdl.K_KP_ENTER {
 			finish_card_press(false, sdl.GetTicks())
 		}
 	case .TEXT_INPUT:

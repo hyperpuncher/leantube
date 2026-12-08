@@ -133,7 +133,7 @@ navigation_key :: proc(code: sdl.Keycode, window: ^sdl.Window) -> bool {
 		rail_focus = false
 		channel_focus = len(catalog.channel.tabs) > 0
 		library_focus_pending = true
-	case sdl.K_RETURN, sdl.K_SPACE, sdl.K_KP_ENTER:
+	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		activate_navigation(rail_cursor, window)
 	case sdl.K_ESCAPE, sdl.K_AC_BACK:
 		rail_focus = false
