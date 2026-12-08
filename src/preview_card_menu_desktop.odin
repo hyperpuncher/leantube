@@ -37,11 +37,26 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(clay.GetElementData(clay.ID("watch-later", 0)).found)
 	_, hovered_request := chan.try_recv(network_requests)
 	assert(!hovered_request, "hover must not fetch membership")
-	catalog.videos[selected].watch_later = .Absent
-	// Clicking a known overlay must submit one save, never start playback.
+	// Clicking with unknown membership resolves it silently without opening the menu, then saves.
 	controls_pointer(renderer, x, y, true, true)
 	controls_pointer(renderer, x, y, true, true)
 	finish_card_press(true, sdl.GetTicks())
+	membership, mem_ok := chan.try_recv(network_requests)
+	assert(mem_ok && membership.kind == .Card_Membership)
+	defer free_network_request(&membership)
+	_, dup_mem := chan.try_recv(network_requests)
+	assert(!dup_mem && card_menu_waiting && !card_menu && browsing && !loaded)
+	mem_result := Network_Result {
+		kind  = .Card_Membership,
+		page  = page,
+		index = membership.index,
+	}
+	append(
+		&mem_result.actions,
+		model.card_action_clone({kind = .Edit_Playlist, target = "WL", remove = false}),
+	)
+	chan.send(network_results, mem_result)
+	poll_network(renderer)
 	request, ok := chan.try_recv(network_requests)
 	assert(ok && request.kind == .Card_Action && request.action.target == "WL")
 	defer free_network_request(&request)

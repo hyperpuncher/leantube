@@ -173,15 +173,18 @@ toggle_watch_later :: proc(video_id: string) {
 	if card_menu_waiting || card_action_done_until != 0 {return}
 	if !signed_in {start_login(); return}
 	video := catalog.videos[selected]
-	if video.watch_later == .Unknown {open_card_menu(); return}
-	action, ok := yt.watch_later_action(video_id, video.watch_later)
-	if !ok {return}
 	close_card_menu()
 	card_action_cover = video.cover_index
 	notice = ""
-	append(&card_menu_actions, action)
-	card_menu_selected = 0
-	activate_card_action()
+	if video.watch_later == .Unknown {
+		prepare_watch_later()
+	} else {
+		action, ok := yt.watch_later_action(video_id, video.watch_later)
+		if !ok {close_card_menu(); return}
+		append(&card_menu_actions, action)
+		card_menu_selected = 0
+		activate_card_action()
+	}
 	if !card_menu_waiting {
 		show_notice(card_menu_error)
 		close_card_menu()
@@ -343,7 +346,22 @@ apply_card_result :: proc(result: ^Network_Result) {
 		if video := card_action_video(); video != nil {
 			video.watch_later = read_watch_later_membership(result.actions[:])
 			set_watch_later_menu_action(video)
-			if video.watch_later == .Unknown {card_menu_error = "Could not load Watch later"}
+			if !card_menu {
+				if video.watch_later != .Unknown {
+					activate_card_action()
+					if !card_menu_waiting {
+						show_notice(card_menu_error)
+						close_card_menu()
+					}
+				} else {
+					close_card_menu()
+					show_notice("Could not update Watch later")
+				}
+			} else if video.watch_later == .Unknown {
+				card_menu_error = "Could not load Watch later"
+			}
+		} else if !card_menu {
+			close_card_menu()
 		}
 	} else if result.append {
 		panel := card_menu_actions[card_menu_selected].kind == .Menu
