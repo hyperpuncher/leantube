@@ -134,6 +134,27 @@ check_text_fitting :: proc() {
 		assert(width <= 160)
 		if owned {assert(strings.has_suffix(fit, "…"))} else {assert(fit == sample)}
 	}
+	// Bundled vector emoji must resolve its glyph and match the primary font line height.
+	emoji_font := fallback_fonts[.Body][0]
+	assert(
+		emoji_font != nil && ttf.FontHasGlyph(emoji_font, 0x1F525),
+		"bundled emoji fallback must load",
+	)
+	emoji_sample: string : "🔥"
+	emoji_w, emoji_h: i32
+	assert(
+		ttf.GetStringSize(
+			fonts[.Body],
+			raw_data(emoji_sample),
+			len(emoji_sample),
+			&emoji_w,
+			&emoji_h,
+		),
+	)
+	assert(
+		emoji_w > 0 && emoji_h == ttf.GetFontHeight(fonts[.Body]),
+		"emoji fallback must scale to line height",
+	)
 	// A dot leader is not an ASCII period. It must use the actual fallback glyph.
 	dot_font: ^ttf.Font
 	for fallback in fallback_fonts[.Caption] {

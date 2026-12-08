@@ -1,7 +1,6 @@
 package main
 
 import "core:c"
-import "core:fmt"
 import "core:hash"
 import "core:math"
 import "core:strings"
@@ -94,23 +93,31 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 	if render_assets.text_engine == nil {return false}
 	// Fallbacks are optional. Missing fonts must not prevent startup.
 	GEIST_FONT :: #load("../app/fonts/Geist.ttf")
+	EMOJI_FONT :: #load("../app/fonts/NotoEmoji.ttf")
 	MATH_FONT :: #load("../app/fonts/NotoSansMath.ttf")
 	sources: [len(FALLBACK_FONT_PATHS)]^ttf.Font
 	for path, i in FALLBACK_FONT_PATHS {
 		if string(path) == "" {continue}
-		if path == "fonts/NotoSansMath.ttf" {
-			stream := sdl.IOFromConstMem(raw_data(MATH_FONT), len(MATH_FONT))
-			if stream != nil {sources[i] = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))}
-			continue
+		bundled: []u8
+		switch path {
+		case "fonts/NotoEmoji.ttf":
+			bundled = EMOJI_FONT
+		case "fonts/NotoSansMath.ttf":
+			bundled = MATH_FONT
 		}
-		resolved := path
-		owned: cstring
-		defer delete(owned)
-		if !strings.has_prefix(string(path), "/") {
-			owned = fmt.caprintf("%s/%s", app_directory, path)
-			resolved = owned
+		source: ^ttf.Font
+		if len(bundled) > 0 {
+			if stream := sdl.IOFromConstMem(raw_data(bundled), len(bundled)); stream != nil {
+				source = ttf.OpenFontIO(stream, true, f32(text_sizes[.Body]))
+			}
+		} else {
+			source = ttf.OpenFont(path, f32(text_sizes[.Body]))
 		}
-		sources[i] = ttf.OpenFont(resolved, f32(text_sizes[.Body]))
+		if source != nil && !ttf.FontIsScalable(source) {
+			ttf.CloseFont(source)
+			source = nil
+		}
+		sources[i] = source
 	}
 	defer for source in sources {if source != nil {ttf.CloseFont(source)}}
 	for size, style in text_sizes {
