@@ -3,6 +3,7 @@ package main
 
 import "./model"
 import sb "./sponsorblock"
+import yt "./youtube"
 import "core:encoding/json"
 import "core:math"
 import "core:mem"
@@ -172,6 +173,12 @@ run_showcase :: proc(renderer: ^sdl.Renderer) {
 	duration_ms = p.duration_ms
 	rate = p.rate
 	stream_width, stream_height = p.width, p.height
+	append(
+		&player_qualities,
+		yt.Video_Quality{width = p.width, height = p.height, fps = 30},
+		yt.Video_Quality{width = 1920, height = 1080, fps = 30},
+	)
+	defer clear_player_qualities()
 	timeline = {
 		position_ms    = p.position_s * 1000,
 		seek_target_ms = -1,
