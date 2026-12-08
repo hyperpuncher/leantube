@@ -132,3 +132,40 @@ guide_fallback_extracts_subscribed_channels_including_collapsible_items :: proc(
 	testing.expect_value(t, catalog.videos[1].browse_id, "UCbbbbbbbbbbbbbbbbbbbbbb")
 	testing.expect_value(t, catalog.videos[1].avatar_url, "https://yt3.example/g2")
 }
+
+@(test)
+subscriptions_skip_most_relevant_and_shorts_shelves :: proc(t: ^testing.T) {
+	data := `{"contents":{"sectionListRenderer":{"contents":[
+	{"shelfRenderer":{"headerRenderer":{"shelfHeaderRenderer":{"title":{"simpleText":"Most relevant"}}},"content":{"horizontalListRenderer":{"items":[
+		{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"oldRel12345"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"10:00"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Old Relevant"}}}}} 
+	]}}}},
+	{"shelfRenderer":{"tvhtml5Metadata":{"retainShelfIndex":true},"content":{"horizontalListRenderer":{"items":[
+		{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"newSub12345"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"8:00"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Latest Sub"}}}}}
+	]}}}},
+	{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS","content":{"horizontalListRenderer":{"items":[
+		{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"shrt1234567"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"0:30"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"A Short"}}}}}
+	]}}}}
+	]}}}`
+	catalog, error, visitor := parse_browse(data, subscriptions = true)
+	defer model.catalog_destroy(&catalog)
+	defer delete(visitor)
+	if !testing.expect_value(t, error, .None) {return}
+	if !testing.expect_value(t, len(catalog.videos), 1) {return}
+	testing.expect_value(t, catalog.videos[0].id, "newSub12345")
+
+	// Continuations without retainShelfIndex keep normal shelves while still skipping Shorts.
+	cont := `{"continuationContents":{"sectionListContinuation":{"contents":[
+	{"shelfRenderer":{"content":{"horizontalListRenderer":{"items":[
+		{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"contSub1234"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"5:00"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Page Two"}}}}}
+	]}}}},
+	{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS","content":{"horizontalListRenderer":{"items":[
+		{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"shrt2345678"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"0:20"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Short Two"}}}}}
+	]}}}}
+	]}}}`
+	next, next_err, next_visitor := parse_browse(cont, subscriptions = true)
+	defer model.catalog_destroy(&next)
+	defer delete(next_visitor)
+	if !testing.expect_value(t, next_err, .None) {return}
+	if !testing.expect_value(t, len(next.videos), 1) {return}
+	testing.expect_value(t, next.videos[0].id, "contSub1234")
+}

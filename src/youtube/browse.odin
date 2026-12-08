@@ -55,6 +55,7 @@ browse :: proc(
 			string(response.body[:]),
 			videos_only = id == "FEwhat_to_watch",
 			channels_only = channels_only,
+			subscriptions = id == "FEsubscriptions",
 		)
 		if !channels_only ||
 		   continuation != "" ||
@@ -129,6 +130,7 @@ parse_browse :: proc(
 	data: string,
 	videos_only: bool = false,
 	channels_only: bool = false,
+	subscriptions: bool = false,
 ) -> (
 	catalog: model.Catalog,
 	error: Error,
@@ -146,7 +148,7 @@ parse_browse :: proc(
 	if channels_only {
 		collect_channels(contents, &catalog)
 	} else {
-		collect_tiles(contents, &catalog, videos_only)
+		collect_tiles(contents, &catalog, videos_only, subscriptions)
 	}
 	catalog.continuation = browse_continuation(contents)
 	return
@@ -312,17 +314,51 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 	}
 }
 
-collect_tiles :: proc(value: json.Value, catalog: ^model.Catalog, videos_only: bool = false) {
+@(private = "file")
+is_chronological_shelf :: proc(row: json.Value) -> bool {
+	retain, _ := field(
+		field(field(row, "shelfRenderer"), "tvhtml5Metadata"),
+		"retainShelfIndex",
+	).(json.Boolean)
+	return bool(retain)
+}
+
+collect_tiles :: proc(
+	value: json.Value,
+	catalog: ^model.Catalog,
+	videos_only: bool = false,
+	subscriptions: bool = false,
+) {
 	#partial switch item in value {
 	case json.Array:
-		for child in item {collect_tiles(child, catalog, videos_only)}
+		for child in item {collect_tiles(child, catalog, videos_only, subscriptions)}
 	case json.Object:
 		// Ads and navigation tabs are not feed cards. Only the selected tab's
 		// content is a feed; its sibling tabs can contain unrelated channel data.
 		if item["adSlotRenderer"] != nil || item["inFeedAdLayoutRenderer"] != nil {return}
+		if shelf := item["shelfRenderer"]; shelf != nil {
+			kind, _ := field(shelf, "tvhtml5ShelfRendererType").(json.String)
+			if kind == "TVHTML5_SHELF_RENDERER_TYPE_SHORTS" {return}
+		}
+		if section := item["sectionListRenderer"]; section != nil && subscriptions {
+			if rows, ok := field(section, "contents").(json.Array); ok {
+				has_chronological := false
+				for row in rows {if is_chronological_shelf(row) {has_chronological = true; break}}
+				if has_chronological {
+					for row in rows {
+						if is_chronological_shelf(row) {
+							collect_tiles(row, catalog, videos_only, subscriptions)
+						}
+					}
+					return
+				}
+			}
+		}
 		if tab := item["tabRenderer"]; tab != nil {
 			selected, _ := field(tab, "selected").(json.Boolean)
-			if bool(selected) {collect_tiles(field(tab, "content"), catalog, videos_only)}
+			if bool(
+				selected,
+			) {collect_tiles(field(tab, "content"), catalog, videos_only, subscriptions)}
 			return
 		}
 		if tile := item["tileRenderer"]; tile != nil {
@@ -337,7 +373,7 @@ collect_tiles :: proc(value: json.Value, catalog: ^model.Catalog, videos_only: b
 			append(&catalog.videos, card)
 			return
 		}
-		for _, child in item {collect_tiles(child, catalog, videos_only)}
+		for _, child in item {collect_tiles(child, catalog, videos_only, subscriptions)}
 	}
 }
 
