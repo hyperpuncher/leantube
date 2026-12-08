@@ -10,6 +10,7 @@ import "core:strings"
 import "core:sync"
 import "core:sync/chan"
 import "core:thread"
+import "core:time"
 import sdl "vendor:sdl3"
 
 // The UI and the web demo share the request and result channels. These
@@ -87,10 +88,38 @@ stop_network :: proc() {
 	close_image_textures()
 	close_account_avatars()
 }
+@(private = "file")
+refresh_session :: proc(
+	session_auth: ^Auth_Token,
+	session_account: u32,
+	session_refreshed: ^bool,
+	refresh_at: ^u64,
+) -> (
+	refreshed: bool,
+	keep_running: bool,
+) {
+	refreshed = refresh_auth(&network_client, session_auth)
+	refresh_at^ =
+		sdl.GetTicks() + u64(refreshed ? max(session_auth.expires_in - 60, 30) : 30) * 1000
+	if !refreshed {return false, true}
+	session_refreshed^ = true
+	yt.set_access_token(session_auth.access_token)
+	if !network_stopping() &&
+	   !post_network_result(
+			   {
+				   kind = .Account,
+				   account = session_account,
+				   auth_token = clone_auth_token(session_auth^),
+			   },
+		   ) {return true, false}
+	return true, true
+}
+
 network_main :: proc(_: ^thread.Thread) {
 	session_auth: Auth_Token
 	defer {free_auth_token(&session_auth); yt.set_access_token("")}
 	session_account: u32
+	session_refreshed: bool
 	refresh_at: u64
 	visitor_data: string
 	defer delete(visitor_data)
@@ -120,17 +149,33 @@ network_main :: proc(_: ^thread.Thread) {
 			session_auth = request.auth_token
 			request.auth_token = {}
 			session_account = request.account
+			session_refreshed = false
 			delete(visitor_data); visitor_data = ""
 			set_image_visitor("")
 			if session_auth.access_token == "" {yt.set_access_token(""); continue}
-			refreshed := refresh_auth(&network_client, &session_auth)
-			refresh_at =
-				sdl.GetTicks() + u64(refreshed ? max(session_auth.expires_in - 60, 30) : 30) * 1000
+			// Reuse a saved token that still has >2 min left instead of blocking startup on OAuth.
+			remaining := session_auth.expires_at - time.to_unix_seconds(time.now())
+			if remaining > 120 {
+				refresh_at = sdl.GetTicks() + u64(remaining - 60) * 1000
+			} else {
+				refreshed := refresh_auth(&network_client, &session_auth)
+				session_refreshed = refreshed
+				refresh_at =
+					sdl.GetTicks() +
+					u64(refreshed ? max(session_auth.expires_in - 60, 30) : 30) * 1000
+			}
 			yt.set_access_token(session_auth.access_token)
-			name, avatar_url := yt.account_info(&network_client)
-			if name != "" {delete(session_auth.name); session_auth.name = name} else {delete(name)}
-			if avatar_url !=
-			   "" {delete(session_auth.avatar_url); session_auth.avatar_url = avatar_url} else {delete(avatar_url)}
+			if session_auth.name == "" || session_auth.avatar_url == "" {
+				name, avatar_url := yt.account_info(&network_client)
+				if name !=
+				   "" {delete(session_auth.name); session_auth.name = name} else {delete(name)}
+				if avatar_url != "" {
+					delete(session_auth.avatar_url)
+					session_auth.avatar_url = avatar_url
+				} else {
+					delete(avatar_url)
+				}
+			}
 			avatar := load_cached_image(
 				image_loader.cache,
 				&network_client,
@@ -149,21 +194,13 @@ network_main :: proc(_: ^thread.Thread) {
 			if request.kind == .Watch_History &&
 			   (request.account != session_account || session_auth.access_token == "") {continue}
 			if session_auth.access_token != "" && sdl.GetTicks() >= refresh_at {
-				refreshed := refresh_auth(&network_client, &session_auth)
-				if refreshed {
-					yt.set_access_token(session_auth.access_token)
-					if !network_stopping() &&
-					   !post_network_result(
-							   {
-								   kind = .Account,
-								   account = session_account,
-								   auth_token = clone_auth_token(session_auth),
-							   },
-						   ) {return}
-				}
-				refresh_at =
-					sdl.GetTicks() +
-					u64(refreshed ? max(session_auth.expires_in - 60, 30) : 30) * 1000
+				_, keep_running := refresh_session(
+					&session_auth,
+					session_account,
+					&session_refreshed,
+					&refresh_at,
+				)
+				if !keep_running {return}
 			}
 			if request.kind == .Watch_History {
 				error: yt.Error
@@ -231,6 +268,28 @@ network_main :: proc(_: ^thread.Thread) {
 					request.filter,
 					visitor_data,
 				)
+				// If a reused saved token was rejected, refresh once and retry.
+				if error == .HTTP && !session_refreshed && session_auth.access_token != "" {
+					refreshed, keep_running := refresh_session(
+						&session_auth,
+						session_account,
+						&session_refreshed,
+						&refresh_at,
+					)
+					if !keep_running {model.catalog_destroy(&catalog); delete(visitor); return}
+					if refreshed {
+						model.catalog_destroy(&catalog)
+						delete(visitor)
+						catalog, error, visitor = yt.browse(
+							&network_client,
+							request.text,
+							request.continuation,
+							request.params,
+							request.filter,
+							visitor_data,
+						)
+					}
+				}
 			} else {
 				catalog, error, visitor = yt.search(
 					&network_client,
@@ -239,9 +298,13 @@ network_main :: proc(_: ^thread.Thread) {
 					visitor_data,
 				)
 			}
-			delete(visitor_data)
-			visitor_data = visitor
-			set_image_visitor(visitor_data)
+			if visitor != "" {
+				delete(visitor_data)
+				visitor_data = visitor
+				set_image_visitor(visitor_data)
+			} else {
+				delete(visitor)
+			}
 			for &video, i in catalog.videos {video.cover_index = i}
 			if !post_network_result(
 				{

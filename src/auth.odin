@@ -11,6 +11,7 @@ Auth_Token :: struct {
 	refresh_token: string `json:"refresh_token"`,
 	scope:         string `json:"scope"`,
 	expires_in:    int `json:"expires_in"`,
+	expires_at:    i64 `json:"expires_at,omitempty"`,
 	name:          string `json:"name,omitempty"`,
 	avatar_url:    string `json:"avatar_url,omitempty"`,
 }

@@ -5,6 +5,7 @@ import "./http"
 import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
+import "core:time"
 
 // YouTube TV OAuth client. The device flow needs no browser on the TV.
 AUTH_CLIENT_ID :: "861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com"
@@ -73,6 +74,7 @@ poll_login :: proc(client: ^http.Client, device: Device_Auth) -> (Auth_Token, Au
 	authorized := unmarshal_json(response.body[:], &token) && token.access_token != ""
 	defer if !authorized {free_auth_token(&token)}
 	if authorized {
+		token.expires_at = time.to_unix_seconds(time.now()) + i64(max(token.expires_in, 0))
 		return token, .Authorized, ""
 	}
 	error: struct {
@@ -125,6 +127,7 @@ refresh_auth :: proc(client: ^http.Client, token: ^Auth_Token) -> bool {
 	token.access_token = refreshed.access_token
 	refreshed.access_token = ""
 	token.expires_in = refreshed.expires_in
+	token.expires_at = time.to_unix_seconds(time.now()) + i64(max(refreshed.expires_in, 0))
 	return true
 }
 
