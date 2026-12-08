@@ -87,7 +87,8 @@ clang "${cc_flags[@]}" -fuse-ld=lld "${cross_link_flags[@]}" \
 	"${out}.o" \
 	"$clay_a" \
 	"$qr_a" \
-	-L"$SYSROOT/usr/lib" \
+	-L"$SYSROOT/opt/ffmpeg-amlogic/lib" -L"$SYSROOT/usr/lib" \
+	-Wl,-rpath,/opt/ffmpeg-amlogic/lib \
 	-lSDL3 -lSDL3_ttf -lSDL3_image -lcurl -lmpv -lm \
 	-o "$out"
 rm -f "${out}.o"
