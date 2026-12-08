@@ -26,6 +26,7 @@ close_search :: proc() {
 
 edit_search :: proc(window: ^sdl.Window) {
 	if search_editing {return}
+	rail_focus, channel_focus = false, false
 	strings.write_string(&search_text, catalog.query)
 	edit.init(&search_editor, context.allocator, context.allocator)
 	edit.setup_once(&search_editor, &search_text)
@@ -77,6 +78,11 @@ erase_search_text :: proc(index: i32, length: u32) {
 }
 
 search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}) -> bool {
+	ctrl := mods & sdl.KMOD_CTRL != {}
+	if ctrl && code == sdl.K_K {
+		if search_editing {finish_search_input(window)} else {edit_search(window)}
+		return true
+	}
 	if !search_editing {
 		if code == sdl.K_TAB || code == sdl.K_SLASH {
 			edit_search(window)
@@ -85,7 +91,6 @@ search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}
 		return false
 	}
 	shift := mods & sdl.KMOD_SHIFT != {}
-	ctrl := mods & sdl.KMOD_CTRL != {}
 	command: edit.Command
 	switch code {
 	case sdl.K_ESCAPE, sdl.K_AC_BACK, sdl.K_DOWN:

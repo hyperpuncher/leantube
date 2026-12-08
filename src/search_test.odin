@@ -21,6 +21,13 @@ search_input_replaces_the_old_query_and_back_cancels_editing :: proc(t: ^testing
 	search_key(sdl.K_AC_BACK, nil)
 	testing.expect(t, !search_editing)
 	testing.expect_value(t, catalog.query, "old query")
+	saved_browsing := browsing
+	browsing = true
+	defer {browsing = saved_browsing}
+	key(sdl.K_K, nil, sdl.KMOD_CTRL)
+	testing.expect(t, search_editing)
+	key(sdl.K_K, nil, sdl.KMOD_CTRL)
+	testing.expect(t, !search_editing)
 	edit_search(nil)
 	full := strings.repeat("é", 256)
 	defer delete(full)
