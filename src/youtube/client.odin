@@ -546,7 +546,7 @@ api_post :: proc(
 		authorization = fmt.aprintf("Authorization: Bearer %s", access_token)
 		append(&request_headers, authorization)
 	}
-	response, err := request(client, url, string(payload), request_headers[:], timeout_ms = 3000)
+	response, err := request(client, url, string(payload), request_headers[:], timeout_ms = 10000)
 	if err != nil {return {}, .Transport}
 	if response.status != 200 {delete(response.body); return {}, .HTTP}
 	return response, .None
