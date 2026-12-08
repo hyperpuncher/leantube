@@ -73,45 +73,82 @@ channel_cursor: int
 browse_params, browse_filter: string
 restore_selected: int = -1
 
+MAX_BROWSE_HISTORY :: 50
+
 Browse_Location :: struct {
 	id, query, params, filter: string,
+	rail:                      Navigation,
 	selected:                  int,
 }
 browse_history: [dynamic]Browse_Location
+browse_forward: [dynamic]Browse_Location
 
 free_browse_location :: proc(location: ^Browse_Location) {
 	delete(location.id); delete(location.query); delete(location.params); delete(location.filter)
 	location^ = {}
 }
 
+@(private = "file")
+clear_browse_stack :: proc(stack: ^[dynamic]Browse_Location) {
+	for &location in stack^ {free_browse_location(&location)}
+	delete(stack^)
+	stack^ = nil
+}
+
 clear_browse_history :: proc() {
-	for &location in browse_history {free_browse_location(&location)}
-	delete(browse_history)
-	browse_history = nil
+	clear_browse_stack(&browse_history)
+	clear_browse_stack(&browse_forward)
+}
+
+@(private = "file")
+current_browse_location :: proc() -> Browse_Location {
+	return {
+		id = strings.clone(browse_id),
+		query = strings.clone(catalog.query),
+		params = strings.clone(browse_params),
+		filter = strings.clone(browse_filter),
+		rail = rail_active,
+		selected = selected,
+	}
+}
+
+@(private = "file")
+push_browse_location :: proc(stack: ^[dynamic]Browse_Location, loc: Browse_Location) {
+	if len(stack^) >= MAX_BROWSE_HISTORY {
+		free_browse_location(&stack[0])
+		ordered_remove(stack, 0)
+	}
+	append(stack, loc)
 }
 
 remember_browse :: proc() {
-	append(
-		&browse_history,
-		Browse_Location {
-			id = strings.clone(browse_id),
-			query = strings.clone(catalog.query),
-			params = strings.clone(browse_params),
-			filter = strings.clone(browse_filter),
-			selected = selected,
-		},
-	)
+	clear_browse_stack(&browse_forward)
+	push_browse_location(&browse_history, current_browse_location())
 }
 
-browse_back :: proc() -> bool {
-	if len(browse_history) == 0 {return false}
-	location := pop(&browse_history)
+@(private = "file")
+step_browse_history :: proc(from, to: ^[dynamic]Browse_Location) -> bool {
+	if len(from^) == 0 {return false}
+	if browse_id != "" || catalog.query != "" {
+		push_browse_location(to, current_browse_location())
+	}
+	location := pop(from)
 	defer free_browse_location(&location)
+	rail_active = location.rail
+	rail_cursor = location.rail
 	if location.id == "" {start_search(location.query, true)} else {
 		start_browse(location.id, location.params, location.filter, false)
 	}
 	restore_selected = location.selected
 	return true
+}
+
+browse_back :: proc() -> bool {
+	return step_browse_history(&browse_history, &browse_forward)
+}
+
+browse_go_forward :: proc() -> bool {
+	return step_browse_history(&browse_forward, &browse_history)
 }
 
 activate_channel_option :: proc(index: int) {

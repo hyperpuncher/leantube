@@ -44,6 +44,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 	}
 	if browsing && !search_editing {
 		if (code == sdl.K_ESCAPE || code == sdl.K_AC_BACK) && browse_back() {return}
+		if code == sdl.K_AC_FORWARD && browse_go_forward() {return}
 		if !rail_focus && channel_key(code) {return}
 		if navigation_key(code, window) {return}
 	}

@@ -69,8 +69,15 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			false,
 		)
 	case .MOUSE_BUTTON_DOWN:
-		if event.button.button == sdl.BUTTON_LEFT {
+		switch event.button.button {
+		case sdl.BUTTON_LEFT:
 			controls_pointer(renderer, event.button.x, event.button.y, true, true)
+		case sdl.BUTTON_X1:
+			card_press.active = false
+			key(sdl.K_AC_BACK, sdl.GetRenderWindow(renderer))
+		case sdl.BUTTON_X2:
+			card_press.active = false
+			key(sdl.K_AC_FORWARD, sdl.GetRenderWindow(renderer))
 		}
 	case .MOUSE_BUTTON_UP:
 		if event.button.button == sdl.BUTTON_LEFT {

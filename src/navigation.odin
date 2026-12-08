@@ -96,9 +96,8 @@ activate_navigation :: proc(
 		   browse_id == NAV_ITEMS[item].browse_id &&
 		   notice == "" &&
 		   !fallback_home {return}
+		start_browse(NAV_ITEMS[item].browse_id, remember = !fallback_home)
 		rail_active = item
-		clear_browse_history()
-		start_browse(NAV_ITEMS[item].browse_id, remember = false)
 		default_subs_fallback = fallback_home && item == .Subscriptions
 	}
 	dirty = true

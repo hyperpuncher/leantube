@@ -104,13 +104,17 @@ channel_sort_keeps_header_and_back_restores_the_origin_feed :: proc(t: ^testing.
 	if !testing.expect_value(t, len(catalog.videos), 1) {return}
 	testing.expect_value(t, catalog.videos[0].title, "Popular video")
 
-	key(sdl.K_AC_BACK)
+	back_ev: sdl.Event
+	back_ev.type = .MOUSE_BUTTON_DOWN
+	back_ev.button.button = sdl.BUTTON_X1
+	handle_event(nil, back_ev)
 	back, ready := chan.try_recv(network_requests)
 	if !testing.expect(t, ready) {return}
 	defer free_network_request(&back)
 	testing.expect_value(t, back.text, "FEsubscriptions")
 	testing.expect_value(t, back.filter, "")
 	testing.expect_value(t, len(browse_history), 0)
+	testing.expect_value(t, len(browse_forward), 1)
 	testing.expect_value(t, catalog.channel.title, "")
 	response = {
 		kind = .Catalog,
@@ -120,4 +124,53 @@ channel_sort_keeps_header_and_back_restores_the_origin_feed :: proc(t: ^testing.
 	chan.send(network_results, response)
 	poll_network(nil)
 	testing.expect_value(t, selected, 5)
+
+	fwd_ev: sdl.Event
+	fwd_ev.type = .MOUSE_BUTTON_DOWN
+	fwd_ev.button.button = sdl.BUTTON_X2
+	handle_event(nil, fwd_ev)
+	fwd, fwd_ready := chan.try_recv(network_requests)
+	if !testing.expect(t, fwd_ready) {return}
+	defer free_network_request(&fwd)
+	testing.expect_value(t, fwd.text, "UC-example")
+	testing.expect_value(t, fwd.params, "videos-param")
+	testing.expect_value(t, fwd.filter, "popular-token")
+	testing.expect_value(t, len(browse_history), 1)
+	testing.expect_value(t, len(browse_forward), 0)
+
+	// Navigating to a new page after going back clears the forward stack.
+	handle_event(nil, back_ev)
+	if back2, ok2 := chan.try_recv(network_requests); testing.expect(t, ok2) {
+		free_network_request(&back2)
+	}
+	testing.expect_value(t, len(browse_forward), 1)
+	start_browse("UC-other")
+	if other, ok3 := chan.try_recv(network_requests); testing.expect(t, ok3) {
+		free_network_request(&other)
+	}
+	testing.expect_value(t, len(browse_forward), 0)
+
+	// Switching sidebar sections records history and restores rail_active on back/forward.
+	saved_signed, saved_rail, saved_cursor := signed_in, rail_active, rail_cursor
+	defer {signed_in, rail_active, rail_cursor = saved_signed, saved_rail, saved_cursor}
+	signed_in = true
+	rail_active = .Subscriptions
+	activate_navigation(.Home)
+	if home_req, ok4 := chan.try_recv(network_requests); testing.expect(t, ok4) {
+		testing.expect_value(t, home_req.text, "FEwhat_to_watch")
+		free_network_request(&home_req)
+	}
+	testing.expect_value(t, rail_active, Navigation.Home)
+	handle_event(nil, back_ev)
+	if prev_req, ok5 := chan.try_recv(network_requests); testing.expect(t, ok5) {
+		testing.expect_value(t, prev_req.text, "UC-other")
+		free_network_request(&prev_req)
+	}
+	testing.expect_value(t, rail_active, Navigation.Subscriptions)
+	handle_event(nil, fwd_ev)
+	if fwd_home, ok6 := chan.try_recv(network_requests); testing.expect(t, ok6) {
+		testing.expect_value(t, fwd_home.text, "FEwhat_to_watch")
+		free_network_request(&fwd_home)
+	}
+	testing.expect_value(t, rail_active, Navigation.Home)
 }
