@@ -733,7 +733,7 @@ play_mpv_stream :: proc(
 		for ev := mpv_wait_event(mpv, 0.02);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
-			mpv_handle_event(ev, &state, osd_visible)
+			mpv_handle_event(mpv, ev, &state, osd_visible)
 			if state.done {return state.final_ms, state.finished, state.err_msg}
 			if !ov_ok && loaded {
 				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
@@ -755,7 +755,7 @@ play_mpv_stream :: proc(
 			continue
 		}
 		apply_pending_seek(now)
-		if timeline.seek_target_ms >= 0 {state.cache_end_ms = 0}
+		if timeline.seek_target_ms >= 0 && timeline.buffer_end_ms == 0 {state.cache_end_ms = 0}
 		if ov_ok {
 			if player_channel_avatar == nil && now >= next_avatar_sync_at {
 				next_avatar_sync_at = now + 500

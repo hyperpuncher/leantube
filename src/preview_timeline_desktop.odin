@@ -142,6 +142,15 @@ check_buffered_timeline :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) 
 		)
 	}
 
+	// Seeking inside the buffered span keeps the remaining buffered range without flicker.
+	assert(seek_to(20000))
+	assert(
+		timeline.buffer_start_ms == 20000 && timeline.buffer_end_ms == 30000,
+		"in-buffer seek must keep buffered end",
+	)
+	timeline.seek_target_ms = -1
+	_ = model.set_buffered_range(&timeline, 10000, 30000, duration_ms)
+
 	paused = false
 	controls_until = 1
 	expire_player_controls()

@@ -50,7 +50,12 @@ MPV_Loop_State :: struct {
 	err_msg:         string,
 }
 
-mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: bool) {
+mpv_handle_event :: proc(
+	mpv: ^MPV_Handle,
+	ev: ^MPV_Event,
+	s: ^MPV_Loop_State,
+	controls_shown: bool,
+) {
 	#partial switch ev.event_id {
 	case .PROPERTY_CHANGE:
 		if ev.data == nil {return}
@@ -136,7 +141,15 @@ mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: boo
 		if timeline.seek_target_ms >= 0 {
 			model.seek_done(&timeline)
 			s.final_ms = timeline.position_ms
-			s.cache_end_ms = 0
+			cache_s: f64
+			if mpv_get_property(mpv, "demuxer-cache-time", .DOUBLE, &cache_s) >= 0 && cache_s > 0 {
+				s.cache_end_ms = cache_s * 1000.0
+			} else if s.cache_end_ms <= s.final_ms {
+				s.cache_end_ms = 0
+			}
+			if s.cache_end_ms > s.final_ms {
+				_ = model.set_buffered_range(&timeline, s.final_ms, s.cache_end_ms, duration_ms)
+			}
 			if controls_shown {s.osd_dirty = true}
 		}
 	case .SHUTDOWN:
@@ -295,7 +308,7 @@ play_mpv_embedded :: proc(
 		for ev := mpv_wait_event(mpv, 0);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
-			mpv_handle_event(ev, &state, player_controls_visible())
+			mpv_handle_event(mpv, ev, &state, player_controls_visible())
 			if state.done {return state.final_ms, state.finished, state.err_msg}
 			if state.osd_dirty {dirty = true; state.osd_dirty = false}
 		}
@@ -307,7 +320,7 @@ play_mpv_embedded :: proc(
 		apply_pending_quality(renderer)
 		now = sdl.GetTicks()
 		apply_pending_seek(now)
-		if timeline.seek_target_ms >= 0 {state.cache_end_ms = 0}
+		if timeline.seek_target_ms >= 0 && timeline.buffer_end_ms == 0 {state.cache_end_ms = 0}
 		expire_player_controls()
 		expire_toast(now)
 		cur_sec := i64(state.final_ms / 1000.0)

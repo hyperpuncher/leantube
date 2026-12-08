@@ -34,7 +34,13 @@ seek_to :: proc(target: f64) -> bool {
 	seek_pending = {}
 	if !player_seek(target) {return false}
 	timeline.seek_target_ms = target
-	timeline.buffer_start_ms, timeline.buffer_end_ms = 0, 0
+	if timeline.buffer_end_ms > timeline.buffer_start_ms &&
+	   target >= timeline.buffer_start_ms &&
+	   target <= timeline.buffer_end_ms {
+		timeline.buffer_start_ms = target
+	} else {
+		timeline.buffer_start_ms, timeline.buffer_end_ms = 0, 0
+	}
 	return true
 }
 
