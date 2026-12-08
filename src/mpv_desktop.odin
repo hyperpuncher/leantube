@@ -523,7 +523,6 @@ play_mpv_stream :: proc(
 	_ = mpv_set_option_string(mpv, "osd-level", "0")
 	_ = mpv_set_option_string(mpv, "cache", "yes")
 	_ = mpv_set_option_string(mpv, "cache-pause-initial", "yes")
-	_ = mpv_set_option_string(mpv, "cache-pause-wait", "3")
 	_ = mpv_set_option_string(mpv, "demuxer-max-bytes", "150MiB")
 	_ = mpv_set_option_string(mpv, "demuxer-readahead-secs", "30")
 
@@ -590,6 +589,7 @@ play_mpv_stream :: proc(
 	_ = mpv_observe_property(mpv, 2, "duration", .DOUBLE)
 	_ = mpv_observe_property(mpv, 3, "pause", .FLAG)
 	_ = mpv_observe_property(mpv, 4, "demuxer-cache-time", .DOUBLE)
+	_ = mpv_observe_property(mpv, 5, "paused-for-cache", .FLAG)
 
 	browsing = false
 	loaded = false
@@ -733,10 +733,9 @@ play_mpv_stream :: proc(
 		for ev := mpv_wait_event(mpv, 0.02);
 		    ev != nil && ev.event_id != .NONE;
 		    ev = mpv_wait_event(mpv, 0) {
-			was_loaded := loaded
 			mpv_handle_event(ev, &state, osd_visible)
 			if state.done {return state.final_ms, state.finished, state.err_msg}
-			if !was_loaded && loaded {
+			if !ov_ok && loaded {
 				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
 			}
 			if state.show_osd {

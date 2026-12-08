@@ -9,11 +9,7 @@ import "core:sync"
 import curl "vendor:curl"
 
 // YouTube throttles unbounded HTTP GETs on adaptive formats after ~10 MiB.
-// Feed libmpv bounded 2 MiB byte ranges over the shared curl range reader
-// (HTTP/3 with TCP fallback and RFC-9110 redirect caching).
-MPV_INITIAL_CHUNK :: 256 * 1024
-MPV_RANGE_CHUNK :: 2 * 1024 * 1024
-MPV_RANGE_TIMEOUT_MS :: 15000
+// Feed libmpv bounded byte ranges over the shared curl range reader.
 
 MPV_ERROR_UNSUPPORTED :: -12
 MPV_ERROR_LOADING_FAILED :: -13
@@ -110,31 +106,35 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 	sources := cast(^MPV_Stream_Sources)user_data
 	if sources == nil || uri == nil || info == nil {return MPV_ERROR_LOADING_FAILED}
 	target: string
+	block := http.RANGE_VIDEO_BYTES
 	switch string(uri) {
 	case "leantube://video":
 		target = sources.video_url
 	case "leantube://audio":
 		target = sources.audio_url
+		block = http.RANGE_AUDIO_BYTES
 	}
 	if target == "" {return MPV_ERROR_LOADING_FAILED}
 	handle := curl.easy_init()
 	if handle == nil {return MPV_ERROR_LOADING_FAILED}
 	s := new(MPV_Range_Stream)
 	s.reader = {
-		handle       = handle,
-		url          = strings.clone(target),
-		user_agent   = sources.ua != nil ? string(sources.ua) : "leantube",
-		block        = MPV_RANGE_CHUNK,
-		timeout_ms   = MPV_RANGE_TIMEOUT_MS,
-		max_retries  = 2,
-		http3        = true,
-		is_cancelled = mpv_is_cancelled,
-		cancel_user  = s,
-		bytes        = make([dynamic]u8, 0, MPV_RANGE_CHUNK),
-		total        = -1,
+		handle          = handle,
+		url             = strings.clone(target),
+		user_agent      = sources.ua != nil ? string(sources.ua) : "leantube",
+		block           = block,
+		timeout_ms      = http.RANGE_TIMEOUT_MS,
+		low_speed_limit = http.RANGE_LOW_SPEED_LIMIT,
+		low_speed_time  = http.RANGE_LOW_SPEED_TIME,
+		max_retries     = 2,
+		http3           = true,
+		is_cancelled    = mpv_is_cancelled,
+		cancel_user     = s,
+		bytes           = make([dynamic]u8, 0, block),
+		total           = -1,
 	}
 	// Fetch a small initial range so size_fn reports total length without delaying resumes.
-	if !http.range_fetch(&s.reader, 0, MPV_INITIAL_CHUNK) {
+	if !http.range_fetch(&s.reader, 0, http.RANGE_INITIAL_BYTES) {
 		mpv_stream_close(s)
 		return MPV_ERROR_LOADING_FAILED
 	}

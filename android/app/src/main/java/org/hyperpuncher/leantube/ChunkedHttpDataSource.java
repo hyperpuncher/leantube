@@ -29,27 +29,33 @@ import java.util.Map;
 @OptIn(markerClass = UnstableApi.class)
 final class ChunkedHttpDataSource implements DataSource {
 	private static final String TAG = "LeanTube";
-	private static final int INITIAL_CHUNK_BYTES = 256 * 1024;
-	private static final int CHUNK_BYTES = 1024 * 1024;
+	static final int INITIAL_CHUNK_BYTES = 256 * 1024;
+	static final int VIDEO_CHUNK_BYTES = 1024 * 1024;
+	static final int AUDIO_CHUNK_BYTES = 256 * 1024;
 	private static final long CHUNK_DEADLINE_MS = 15_000L;
+	private static final long LOW_SPEED_LIMIT_BPS = 16L * 1024L;
+	private static final long LOW_SPEED_TIME_MS = 3_000L;
 	private static final long REDIRECT_TTL_MS = 10L * 60L * 1000L;
 	private static final int MAX_ATTEMPTS = 3;
 
 	static final class Factory implements DataSource.Factory {
 		private final HttpDataSource.Factory primaryFactory;
 		@Nullable private final HttpDataSource.Factory fallbackFactory;
+		private final int chunkBytes;
 
 		Factory(
 			HttpDataSource.Factory primaryFactory,
-			@Nullable HttpDataSource.Factory fallbackFactory
+			@Nullable HttpDataSource.Factory fallbackFactory,
+			int chunkBytes
 		) {
 			this.primaryFactory = primaryFactory;
 			this.fallbackFactory = fallbackFactory;
+			this.chunkBytes = Math.max(INITIAL_CHUNK_BYTES, chunkBytes);
 		}
 
 		@Override
 		public DataSource createDataSource() {
-			return new ChunkedHttpDataSource(primaryFactory, fallbackFactory);
+			return new ChunkedHttpDataSource(primaryFactory, fallbackFactory, chunkBytes);
 		}
 	}
 
@@ -60,7 +66,8 @@ final class ChunkedHttpDataSource implements DataSource {
 	@Nullable private HttpDataSource fallback;
 	private boolean useFallback;
 
-	private final byte[] chunkBuf = new byte[CHUNK_BYTES];
+	private final int chunkBytes;
+	private final byte[] chunkBuf;
 	private long chunkBase;
 	private int chunkLen;
 
@@ -78,10 +85,13 @@ final class ChunkedHttpDataSource implements DataSource {
 
 	private ChunkedHttpDataSource(
 		HttpDataSource.Factory primaryFactory,
-		@Nullable HttpDataSource.Factory fallbackFactory
+		@Nullable HttpDataSource.Factory fallbackFactory,
+		int chunkBytes
 	) {
 		this.primaryFactory = primaryFactory;
 		this.fallbackFactory = fallbackFactory;
+		this.chunkBytes = chunkBytes;
+		this.chunkBuf = new byte[chunkBytes];
 	}
 
 	@Override
@@ -128,7 +138,7 @@ final class ChunkedHttpDataSource implements DataSource {
 
 		// Reuse the in-memory chunk when probing or seeking within already-fetched bytes.
 		if (position < chunkBase || position >= chunkBase + chunkLen) {
-			fetchChunk(position == 0L ? INITIAL_CHUNK_BYTES : CHUNK_BYTES);
+			fetchChunk(position == 0L ? INITIAL_CHUNK_BYTES : chunkBytes);
 		}
 		return remaining;
 	}
@@ -146,7 +156,7 @@ final class ChunkedHttpDataSource implements DataSource {
 			return C.RESULT_END_OF_INPUT;
 		}
 		while (position < chunkBase || position >= chunkBase + chunkLen) {
-			if (!fetchChunk(CHUNK_BYTES)) {
+			if (!fetchChunk(chunkBytes)) {
 				return C.RESULT_END_OF_INPUT;
 			}
 		}
@@ -245,6 +255,7 @@ final class ChunkedHttpDataSource implements DataSource {
 				long opened = upstream.open(chunkSpec);
 				Map<String, List<String>> headers = upstream.getResponseHeaders();
 				Uri finalUri = upstream.getUri();
+				long bodyStartedAtMs = SystemClock.elapsedRealtime();
 				int bytesRead = 0;
 
 				if (opened != 0L) {
@@ -261,6 +272,11 @@ final class ChunkedHttpDataSource implements DataSource {
 						}
 						if (n > 0) {
 							bytesRead += n;
+						}
+						long bodyElapsedMs = SystemClock.elapsedRealtime() - bodyStartedAtMs;
+						if (bodyElapsedMs >= LOW_SPEED_TIME_MS
+							&& (bytesRead * 1000L) / bodyElapsedMs < LOW_SPEED_LIMIT_BPS) {
+							throw new SocketTimeoutException("Chunk transfer stalled");
 						}
 					}
 				}

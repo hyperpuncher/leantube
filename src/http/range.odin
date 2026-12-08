@@ -11,6 +11,14 @@ import "core:sys/posix"
 import "core:time"
 import curl "vendor:curl"
 
+// Shared range chunk sizes and stall cutoffs across desktop, Odroid, and webOS.
+RANGE_INITIAL_BYTES :: 256 * 1024
+RANGE_VIDEO_BYTES :: 1024 * 1024
+RANGE_AUDIO_BYTES :: 256 * 1024
+RANGE_TIMEOUT_MS :: 15000
+RANGE_LOW_SPEED_LIMIT :: 16 * 1024
+RANGE_LOW_SPEED_TIME :: 3
+
 // Maximum lifetime for a cached 302 redirect target even if Cache-Control allows longer.
 MAX_REDIRECT_CACHE_S :: 600
 
@@ -27,6 +35,8 @@ Range_Reader :: struct {
 	ca_file:                                       string,
 	block:                                         int,
 	timeout_ms:                                    c.long,
+	low_speed_limit:                               c.long,
+	low_speed_time:                                c.long,
 	max_retries:                                   int,
 	http3:                                         bool,
 	strict_h3:                                     bool,
@@ -253,6 +263,10 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	}
 	curl.easy_setopt(r.handle, .CONNECTTIMEOUT_MS, c.long(5000)) or_return
 	curl.easy_setopt(r.handle, .TIMEOUT_MS, timeout) or_return
+	if r.low_speed_limit > 0 && r.low_speed_time > 0 {
+		curl.easy_setopt(r.handle, .LOW_SPEED_LIMIT, r.low_speed_limit) or_return
+		curl.easy_setopt(r.handle, .LOW_SPEED_TIME, r.low_speed_time) or_return
+	}
 	curl.easy_setopt(r.handle, .ACCEPT_ENCODING, cstring("identity")) or_return
 	curl.easy_setopt(r.handle, .WRITEFUNCTION, range_write) or_return
 	curl.easy_setopt(r.handle, .WRITEDATA, rawptr(r)) or_return
@@ -416,6 +430,15 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			)
 			return false
 		}
+		fallback_tcp := !r.strict_h3 && r.http3
+		fmt.eprintf(
+			"reader retry curl=%d status=%d offset=%d proto=%d fallback_tcp=%v\n",
+			result,
+			status,
+			at,
+			protocol,
+			fallback_tcp,
+		)
 		retries_left -= 1
 		r.retries += 1
 		fresh = true

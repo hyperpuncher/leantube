@@ -7,9 +7,11 @@ import "core:sync"
 import "core:time"
 import curl "vendor:curl"
 
-BLOCK_BYTES :: 1024 * 1024
+INITIAL_BLOCK_BYTES :: http.RANGE_INITIAL_BYTES
+BLOCK_BYTES :: http.RANGE_VIDEO_BYTES
+AUDIO_BLOCK_BYTES :: http.RANGE_AUDIO_BYTES
 // Tests shorten the transfer limit so a stalled range fails quickly.
-TRANSFER_TIMEOUT_MS :: #config(READER_TRANSFER_TIMEOUT_MS, 15000)
+TRANSFER_TIMEOUT_MS :: #config(READER_TRANSFER_TIMEOUT_MS, http.RANGE_TIMEOUT_MS)
 
 Cancel :: struct {
 	state:      ^State,
@@ -48,10 +50,14 @@ http_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
 	if h.trace {transport_sample(h, at, valid, result)}
 }
 
-http_fetch :: proc(h: ^Http, at: i64) -> bool {
+http_fetch :: proc(h: ^Http, at: i64, chunk_override: int = 0) -> bool {
 	if !h.configured {
 		h.ca_file = "/etc/ssl/certs/ca-certificates.crt"
 		h.timeout_ms = TRANSFER_TIMEOUT_MS
+		if TRANSFER_TIMEOUT_MS >= 5000 {
+			h.low_speed_limit = http.RANGE_LOW_SPEED_LIMIT
+			h.low_speed_time = http.RANGE_LOW_SPEED_TIME
+		}
 		h.max_retries = 1
 		h.http3 = h.mode == "curl-auto" || h.mode == "curl-h3"
 		h.strict_h3 = h.mode == "curl-h3"
@@ -60,7 +66,7 @@ http_fetch :: proc(h: ^Http, at: i64) -> bool {
 		h.on_attempt = http_on_attempt
 		h.attempt_user = h
 	}
-	ok := http.range_fetch(&h.reader, at)
+	ok := http.range_fetch(&h.reader, at, chunk_override)
 	if h.mode == "curl-auto" && !h.http3 {h.mode = "curl-reuse"}
 	return ok
 }

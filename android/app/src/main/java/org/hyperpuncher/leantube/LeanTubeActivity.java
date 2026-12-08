@@ -41,6 +41,7 @@ import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpEngineDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
@@ -94,7 +95,8 @@ public class LeanTubeActivity extends SDLActivity {
 	private ExoPlayer exoPlayer;
 	@Nullable private Object httpEngine;
 	@Nullable private ExecutorService httpExecutor;
-	@Nullable private ProgressiveMediaSource.Factory mediaSourceFactory;
+	@Nullable private ProgressiveMediaSource.Factory videoSourceFactory;
+	@Nullable private ProgressiveMediaSource.Factory audioSourceFactory;
 	private long bufferingStartedAtMs;
 
 	private int originalDisplayModeId = -1;
@@ -221,7 +223,8 @@ public class LeanTubeActivity extends SDLActivity {
 			httpExecutor.shutdown();
 			httpExecutor = null;
 		}
-		mediaSourceFactory = null;
+		videoSourceFactory = null;
+		audioSourceFactory = null;
 		super.onDestroy();
 	}
 
@@ -236,7 +239,11 @@ public class LeanTubeActivity extends SDLActivity {
 			.setUsage(C.USAGE_MEDIA)
 			.setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
 			.build();
+		DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+			.setBufferDurationsMs(15_000, 30_000, 1_000, 2_000)
+			.build();
 		exoPlayer = new ExoPlayer.Builder(this, renderersFactory)
+			.setLoadControl(loadControl)
 			.setAudioAttributes(audioAttributes, true)
 			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
 			.build();
@@ -368,17 +375,18 @@ public class LeanTubeActivity extends SDLActivity {
 		}
 	}
 
-	private ProgressiveMediaSource.Factory ensureMediaSourceFactory() {
-		if (mediaSourceFactory != null) {
-			return mediaSourceFactory;
+	private void ensureMediaSourceFactories() {
+		if (videoSourceFactory != null && audioSourceFactory != null) {
+			return;
 		}
 		DefaultHttpDataSource.Factory tcpFactory = new DefaultHttpDataSource.Factory()
 			.setUserAgent("leantube")
 			.setAllowCrossProtocolRedirects(true)
 			.setConnectTimeoutMs(5000)
-			.setReadTimeoutMs(10000);
+			.setReadTimeoutMs(5000);
 
-		ChunkedHttpDataSource.Factory chunkedFactory;
+		HttpDataSource.Factory primaryFactory = tcpFactory;
+		HttpDataSource.Factory fallbackFactory = null;
 		if (hasHttpEngine()) {
 			try {
 				httpEngine = HttpEngineSupport.create(getApplicationContext());
@@ -387,8 +395,8 @@ public class LeanTubeActivity extends SDLActivity {
 					t.setDaemon(true);
 					return t;
 				});
-				HttpDataSource.Factory quicFactory = HttpEngineSupport.createFactory(httpEngine, httpExecutor);
-				chunkedFactory = new ChunkedHttpDataSource.Factory(quicFactory, tcpFactory);
+				primaryFactory = HttpEngineSupport.createFactory(httpEngine, httpExecutor);
+				fallbackFactory = tcpFactory;
 				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/3+HTTP/2) fallback=TCP");
 			} catch (Throwable t) {
 				httpEngine = null;
@@ -396,15 +404,25 @@ public class LeanTubeActivity extends SDLActivity {
 					httpExecutor.shutdown();
 					httpExecutor = null;
 				}
-				chunkedFactory = new ChunkedHttpDataSource.Factory(tcpFactory, null);
 				Log.w(TAG, "HttpEngine unavailable err=" + t.getClass().getSimpleName());
 			}
 		} else {
-			chunkedFactory = new ChunkedHttpDataSource.Factory(tcpFactory, null);
 			Log.i(TAG, "ExoPlayer HTTP transport=DefaultHttpDataSource(TCP)");
 		}
-		mediaSourceFactory = new ProgressiveMediaSource.Factory(chunkedFactory);
-		return mediaSourceFactory;
+		videoSourceFactory = new ProgressiveMediaSource.Factory(
+			new ChunkedHttpDataSource.Factory(
+				primaryFactory,
+				fallbackFactory,
+				ChunkedHttpDataSource.VIDEO_CHUNK_BYTES
+			)
+		);
+		audioSourceFactory = new ProgressiveMediaSource.Factory(
+			new ChunkedHttpDataSource.Factory(
+				primaryFactory,
+				fallbackFactory,
+				ChunkedHttpDataSource.AUDIO_CHUNK_BYTES
+			)
+		);
 	}
 
 	@RequiresExtension(extension = Build.VERSION_CODES.S, version = 7)
@@ -422,7 +440,7 @@ public class LeanTubeActivity extends SDLActivity {
 			return new HttpEngineDataSource.Factory((HttpEngine) engine, executor)
 				.setUserAgent("leantube")
 				.setConnectionTimeoutMs(5000)
-				.setReadTimeoutMs(10000)
+				.setReadTimeoutMs(3000)
 				.setResetTimeoutOnRedirects(true);
 		}
 
@@ -586,12 +604,12 @@ public class LeanTubeActivity extends SDLActivity {
 			getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
 			bufferingStartedAtMs = SystemClock.elapsedRealtime();
-			ProgressiveMediaSource.Factory sourceFactory = ensureMediaSourceFactory();
+			ensureMediaSourceFactories();
 
-			MediaSource videoSource = sourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
+			MediaSource videoSource = videoSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 			MediaSource finalSource;
 			if (audioUrl != null && !audioUrl.isEmpty()) {
-				MediaSource audioSource = sourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)));
+				MediaSource audioSource = audioSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)));
 				finalSource = new MergingMediaSource(true, videoSource, audioSource);
 			} else {
 				finalSource = videoSource;

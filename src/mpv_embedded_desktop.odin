@@ -42,6 +42,7 @@ MPV_Loop_State :: struct {
 	final_ms:        f64,
 	cache_end_ms:    f64,
 	sync_hold_until: u64,
+	started:         bool,
 	show_osd:        bool,
 	osd_dirty:       bool,
 	done:            bool,
@@ -109,6 +110,14 @@ mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: boo
 					}
 				}
 			}
+		case 5:
+			if prop.format == .FLAG && s.started {
+				next_loaded := (cast(^c.int)prop.data)^ == 0
+				if next_loaded != loaded {
+					loaded = next_loaded
+					s.osd_dirty = true
+				}
+			}
 		}
 	case .LOG_MESSAGE:
 		if ev.data != nil && !mpv_stopping {
@@ -119,6 +128,7 @@ mpv_handle_event :: proc(ev: ^MPV_Event, s: ^MPV_Loop_State, controls_shown: boo
 			}
 		}
 	case .PLAYBACK_RESTART:
+		s.started = true
 		if !loaded {
 			loaded = true
 			s.osd_dirty = true
@@ -314,7 +324,7 @@ play_mpv_embedded :: proc(
 
 		hidden = window_hidden(window)
 		if !hidden && (want_video || dirty || !loaded) {
-			if loaded {
+			if loaded || want_video || state.started {
 				_ = sdl.FlushRenderer(renderer)
 				out_w, out_h: c.int
 				_ = sdl.GetRenderOutputSize(renderer, &out_w, &out_h)

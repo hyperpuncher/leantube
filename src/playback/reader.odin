@@ -145,7 +145,7 @@ read_track :: proc(worker: ^thread.Thread) {
 		trace = t.options.trace,
 		label = t.media_type == 0 ? "video" : "audio",
 		begun = begun,
-		block = BLOCK_BYTES,
+		block = t.media_type == 0 ? BLOCK_BYTES : AUDIO_BLOCK_BYTES,
 		total = -1,
 	}
 	defer http_close(&h)
@@ -157,7 +157,7 @@ read_track :: proc(worker: ^thread.Thread) {
 		if result < 0 {break}
 	}
 	if result >= 0 && h.mode != "ffmpeg" {
-		if !http_fetch(&h, 0) {result = ERROR_IO} else {
+		if !http_fetch(&h, 0, INITIAL_BLOCK_BYTES) {result = ERROR_IO} else {
 			buffer := av_malloc(32768)
 			if buffer == nil {result = ERROR_MEMORY} else {
 				io = avio_alloc_context(buffer, 32768, 0, &h, http_read, nil, http_seek)
