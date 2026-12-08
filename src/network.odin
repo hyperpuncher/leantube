@@ -87,6 +87,7 @@ resolving: bool
 stream_width, stream_height: int
 playback_requested_at: u64
 playback_limits: [4]yt.Video_Limit
+allow_opus_audio: bool
 // Bumped whenever the catalog contents change, so fitted card labels rebuild.
 catalog_revision: int
 

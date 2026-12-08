@@ -55,6 +55,7 @@ parse_player :: proc(
 	data: string,
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
+	allow_opus: bool = false,
 ) -> (
 	stream: Stream,
 	error: Error,
@@ -67,7 +68,7 @@ parse_player :: proc(
 	if status != "OK" {return {}, .Unavailable}
 	adaptive, _ := field(field(value, "streamingData"), "adaptiveFormats").(json.Array)
 	combined, _ := field(field(value, "streamingData"), "formats").(json.Array)
-	audio := original_audio(adaptive)
+	audio := original_audio(adaptive, allow_opus)
 	if audio.url == "" {
 		// Some responses expose AAC only in a combined stream. Read its audio
 		// without reducing the independently selected video quality.

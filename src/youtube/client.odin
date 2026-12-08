@@ -435,12 +435,18 @@ numeric :: proc(value: json.Value) -> (f64, bool) {
 
 // Prefer the default AAC-LC rendition. When the response has no audioTrack
 // metadata, accept a rendition unless its content tags mark a dub or DRC. Signed source URLs are not logged or written to disk.
-original_audio :: proc(formats: json.Array) -> (audio: Audio_Format) {
+@(private = "file")
+select_original_audio :: proc(formats: json.Array, opus: bool) -> (audio: Audio_Format) {
 	for format in formats {
 		mime, mime_ok := field(format, "mimeType").(json.String)
-		if !mime_ok ||
-		   !strings.has_prefix(string(mime), "audio/mp4;") ||
-		   !strings.contains(string(mime), "mp4a.40.2") {continue}
+		if !mime_ok {continue}
+		if opus {
+			if !strings.has_prefix(string(mime), "audio/webm;") ||
+			   !strings.contains(string(mime), "opus") {continue}
+		} else {
+			if !strings.has_prefix(string(mime), "audio/mp4;") ||
+			   !strings.contains(string(mime), "mp4a.40.2") {continue}
+		}
 		original := false
 		if tags, tagged := field(format, "xtags").(json.String); tagged && tags != "" {
 			encoded, valid := net.percent_decode(string(tags))
@@ -474,6 +480,13 @@ original_audio :: proc(formats: json.Array) -> (audio: Audio_Format) {
 	}
 	audio.url = strings.clone(audio.url)
 	return
+}
+
+original_audio :: proc(formats: json.Array, allow_opus: bool = false) -> Audio_Format {
+	if allow_opus {
+		if opus := select_original_audio(formats, true); opus.url != "" {return opus}
+	}
+	return select_original_audio(formats, false)
 }
 
 Client_Context :: struct {
@@ -644,6 +657,7 @@ Player_Request :: #type proc(
 	visitor_data: string,
 	limits: []Video_Limit,
 	max_height: int = 0,
+	allow_opus: bool = false,
 ) -> (
 	Stream,
 	Error,
@@ -657,6 +671,7 @@ resolve :: proc(
 	request: Player_Request = player_request,
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
+	allow_opus: bool = false,
 ) -> (
 	Stream,
 	Error,
@@ -664,11 +679,19 @@ resolve :: proc(
 	if !video_id_valid(id) {return {}, .Invalid_Response}
 	if stop_when != nil && stop_when() {return {}, .Unavailable}
 	if visitor_data != "" {
-		stream, error := request(client, id, .VisionOS, visitor_data, limits, max_height)
+		stream, error := request(
+			client,
+			id,
+			.VisionOS,
+			visitor_data,
+			limits,
+			max_height,
+			allow_opus,
+		)
 		if error == .None {return stream, error}
 		if stop_when != nil && stop_when() {return {}, .Unavailable}
 	}
-	return request(client, id, .Android, "", limits, max_height)
+	return request(client, id, .Android, "", limits, max_height, allow_opus)
 }
 
 player_request :: proc(
@@ -678,6 +701,7 @@ player_request :: proc(
 	visitor_data: string = "",
 	limits: []Video_Limit = nil,
 	max_height: int = 0,
+	allow_opus: bool = false,
 ) -> (
 	Stream,
 	Error,
@@ -725,7 +749,7 @@ player_request :: proc(
 	response, error := api_post(client, "player", body, profile)
 	if error != .None {return {}, error}
 	defer delete(response.body)
-	stream, parse_error := parse_player(string(response.body[:]), limits, max_height)
+	stream, parse_error := parse_player(string(response.body[:]), limits, max_height, allow_opus)
 	if parse_error == .None {
 		stream.client = profile == .VisionOS ? "visionos" : "android"
 	}

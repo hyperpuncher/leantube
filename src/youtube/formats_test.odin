@@ -124,3 +124,32 @@ player_collects_sorted_qualities_and_honors_default_max_height :: proc(t: ^testi
 	testing.expect_value(t, err_144, .None)
 	testing.expect_value(t, capped_144.url, "https://media.example/360")
 }
+
+@(test)
+player_prefers_original_opus_when_allowed_and_falls_back_to_aac :: proc(t: ^testing.T) {
+	data := `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+	{"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":128000,"url":"https://media.example/aac"},
+	{"mimeType":"audio/webm; codecs=\"opus\"","bitrate":140000,"xtags":"ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw","audioTrack":{"audioIsDefault":false},"url":"https://media.example/opus-orig"},
+	{"mimeType":"audio/webm; codecs=\"opus\"","bitrate":160000,"xtags":"ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVkZS1ERQ","audioTrack":{"audioIsDefault":true},"url":"https://media.example/opus-dub"},
+	{"mimeType":"audio/webm; codecs=\"opus\"","bitrate":160000,"isDrc":true,"url":"https://media.example/opus-drc"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":60,"url":"https://media.example/video"}
+	]}}`
+	aac_only, aac_err := parse_player(data, allow_opus = false)
+	defer stream_destroy(&aac_only)
+	testing.expect_value(t, aac_err, .None)
+	testing.expect_value(t, aac_only.audio_url, "https://media.example/aac")
+
+	opus_stream, opus_err := parse_player(data, allow_opus = true)
+	defer stream_destroy(&opus_stream)
+	testing.expect_value(t, opus_err, .None)
+	testing.expect_value(t, opus_stream.audio_url, "https://media.example/opus-orig")
+
+	no_opus := `{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+	{"mimeType":"audio/mp4; codecs=\"mp4a.40.2\"","bitrate":128000,"url":"https://media.example/aac"},
+	{"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":60,"url":"https://media.example/video"}
+	]}}`
+	fallback, fb_err := parse_player(no_opus, allow_opus = true)
+	defer stream_destroy(&fallback)
+	testing.expect_value(t, fb_err, .None)
+	testing.expect_value(t, fallback.audio_url, "https://media.example/aac")
+}

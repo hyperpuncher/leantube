@@ -64,6 +64,7 @@ main :: proc() {
 		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
 		assert(string(sdl.GetCurrentVideoDriver()) == string(driver))
 		is_tv := os.exists(AMLOGIC_VPU_CARD)
+		allow_opus_audio = true
 		playback_limits = {
 			{codec = "vp9", width = 3840, height = 2160, fps = 60},
 			{codec = "hevc", width = 3840, height = 2160, fps = 60},

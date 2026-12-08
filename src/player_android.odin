@@ -151,6 +151,7 @@ ANDROID_FALLBACK_LIMITS := [4]yt.Video_Limit {
 
 init_player :: proc() {
 	sync.atomic_store(&android_player_event, sdl.RegisterEvents(1))
+	allow_opus_audio = true
 	codecs := [4]string{"h264", "hevc", "vp9", "av1"}
 	for codec, i in codecs {
 		playback_limits[i] = ANDROID_FALLBACK_LIMITS[i]
