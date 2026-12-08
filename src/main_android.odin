@@ -67,7 +67,9 @@ run_android :: proc() {
 	_ = android.redirect_stdio_to_logcat("LeanTube")
 	_ = sdl.SetHint(sdl.HINT_ANDROID_TRAP_BACK_BUTTON, "1")
 	_ = sdl.SetHint(sdl.HINT_RENDER_VSYNC, "1")
-	_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
+	if sdl.IsTV() {
+		_ = sdl.SetHint(sdl.HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight")
+	}
 	_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 
 	env := cast(^android.JNIEnv)sdl.GetAndroidJNIEnv()

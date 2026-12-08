@@ -25,7 +25,6 @@
 			android:name=".LeanTubeActivity"
 			android:exported="true"
 			android:launchMode="singleTask"
-			android:screenOrientation="landscape"
 			android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />

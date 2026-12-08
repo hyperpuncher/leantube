@@ -21,8 +21,10 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 	if !sdl.GetRenderOutputSize(renderer, &width, &height) {return false}
 	scale := ui_scale // Offscreen tests provide the display scale explicitly.
 	when ODIN_PLATFORM_SUBTARGET == .Android {
-		// Android TV reports xhdpi density=2.0 at 1080p; LeanTube design units are 1080p-based.
-		scale = height > 0 ? f32(height) / 1080 : 1
+		// Scale from the short edge so portrait and landscape share one readable density,
+		// while Android TV (1080p/4K) keeps 1.0x/2.0x design units.
+		short_edge := min(width, height)
+		scale = short_edge > 0 ? f32(short_edge) / 1080 : 1
 	} else {
 		if window := sdl.GetRenderWindow(renderer); window != nil {
 			scale = sdl.GetWindowDisplayScale(window)
@@ -39,8 +41,12 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 	}
 	if changed {
 		if !open_icons(renderer) {return false}
-		// Cards fill each row; only their readable minimum width is a design value.
-		grid_columns = max(1, int((view_width - scaled(208) + scaled(32)) / scaled(480 + 32)))
+		// Cards fill each row; portrait uses 2 columns on tablets and tall windows.
+		if view_width < view_height {
+			grid_columns = max(2, int((view_width - scaled(208) + scaled(32)) / scaled(400 + 32)))
+		} else {
+			grid_columns = max(1, int((view_width - scaled(208) + scaled(32)) / scaled(480 + 32)))
+		}
 		library_focus_pending = true
 	}
 	return true
