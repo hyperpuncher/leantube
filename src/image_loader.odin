@@ -30,9 +30,11 @@ Image_Loader :: struct {
 	directory: string,
 }
 image_loader: Image_Loader
+image_abort: bool
 cache_directory: string
 
 start_image_loader :: proc() -> bool {
+	sync.atomic_store(&image_abort, false)
 	if cache_directory != "" {
 		image_loader.directory = strings.clone(cache_directory)
 	} else {
@@ -57,6 +59,7 @@ start_image_loader :: proc() -> bool {
 }
 
 stop_image_loader :: proc() {
+	sync.atomic_store(&image_abort, true)
 	{
 		sync.guard(&image_loader.mutex)
 		image_loader.stopping = true
@@ -141,6 +144,7 @@ image_stopping :: proc() -> bool {
 image_worker :: proc(_: ^thread.Thread) {
 	client, error := http.open()
 	if error != nil {fmt.eprintln("image worker: HTTP client failed:", error); return}
+	client.cancel = &image_abort
 	defer http.close(&client)
 	for {
 		request, visitor, ok := take_image_request()

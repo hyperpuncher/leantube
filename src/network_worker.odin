@@ -7,6 +7,7 @@ import sb "./sponsorblock"
 import yt "./youtube"
 import "core:fmt"
 import "core:strings"
+import "core:sync"
 import "core:sync/chan"
 import "core:thread"
 import sdl "vendor:sdl3"
@@ -14,11 +15,13 @@ import sdl "vendor:sdl3"
 // The UI and the web demo share the request and result channels. These
 // services exist only in native builds.
 network_thread: ^thread.Thread
+network_abort: bool
 network_client: http.Client
 pending_auth: Device_Auth
 pending_auth_active: bool
 
 start_network :: proc() -> bool {
+	sync.atomic_store(&network_abort, false)
 	success := false
 	defer if !success {stop_network()}
 	error: http.Error
@@ -59,6 +62,7 @@ start_network :: proc() -> bool {
 	return true
 }
 stop_network :: proc() {
+	sync.atomic_store(&network_abort, true)
 	_ = chan.close(network_requests)
 	_ = chan.close(network_results)
 	stop_image_loader()
@@ -100,6 +104,7 @@ network_main :: proc(_: ^thread.Thread) {
 		defer free_network_request(&request)
 		// On shutdown, finish queued history reports without loading more pages or images.
 		if network_stopping() && request.kind != .Watch_History {continue}
+		network_client.cancel = request.kind == .Watch_History ? nil : &network_abort
 		switch request.kind {
 		case .Account_Avatar:
 			avatar := load_cached_image(image_loader.cache, &network_client, request.text, 128)

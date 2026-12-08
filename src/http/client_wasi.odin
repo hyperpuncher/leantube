@@ -11,7 +11,9 @@ Failure :: enum {
 Error :: union #shared_nil {
 	Failure,
 }
-Client :: struct {}
+Client :: struct {
+	cancel: ^bool,
+}
 Response :: struct {
 	status: c.long,
 	body:   [dynamic]u8,

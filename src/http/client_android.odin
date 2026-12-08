@@ -3,6 +3,7 @@ package http
 
 import "core:c"
 import "core:strings"
+import "core:sync"
 import "core:sys/android"
 
 Failure :: enum {
@@ -15,6 +16,7 @@ Error :: union #shared_nil {
 }
 Client :: struct {
 	opened: bool,
+	cancel: ^bool,
 }
 Response :: struct {
 	status: c.long,
@@ -106,6 +108,7 @@ request :: proc(
 	if !client.opened || !strings.has_prefix(url, "https://") || timeout_ms <= 0 {
 		return {}, Failure.Invalid_Request
 	}
+	if client.cancel != nil && sync.atomic_load(client.cancel) {return {}, Failure.Transport}
 	if follow_redirects {
 		if post_body != nil {return {}, Failure.Invalid_Request}
 		for header in headers {

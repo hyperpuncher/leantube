@@ -173,6 +173,7 @@ main :: proc() {
 			show_notice("Network unavailable")
 		}
 		run_dev(renderer)
+		if window != nil {_ = sdl.HideWindow(window)}
 	}
 }
 

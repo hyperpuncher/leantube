@@ -18,6 +18,7 @@ Error :: union #shared_nil {
 Client :: struct {
 	handle:  ^curl.CURL,
 	ca_file: cstring,
+	cancel:  ^bool,
 }
 Response :: struct {
 	status: c.long,
@@ -64,6 +65,12 @@ close :: proc(client: ^Client) {
 	delete(client.ca_file)
 	release_curl_global()
 	client^ = {}
+}
+
+@(private = "file")
+check_cancel :: proc "c" (user: rawptr, _, _, _, _: curl.off_t) -> c.int {
+	if user != nil && sync.atomic_load(cast(^bool)user) {return 1}
+	return 0
 }
 
 @(private)
@@ -136,6 +143,12 @@ request :: proc(
 		curl.easy_setopt(handle, .FOLLOWLOCATION, c.long(1)) or_return
 	}
 	if client.ca_file != nil {curl.easy_setopt(handle, .CAINFO, client.ca_file) or_return}
+	if client.cancel != nil {
+		if sync.atomic_load(client.cancel) {return {}, curl.code.E_ABORTED_BY_CALLBACK}
+		curl.easy_setopt(handle, .NOPROGRESS, c.long(0)) or_return
+		curl.easy_setopt(handle, .XFERINFOFUNCTION, check_cancel) or_return
+		curl.easy_setopt(handle, .XFERINFODATA, rawptr(client.cancel)) or_return
+	}
 	if post_body != nil {
 		posted := post_body.(string)
 		curl.easy_setopt(handle, .POST, c.long(1)) or_return
