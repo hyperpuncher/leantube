@@ -21,6 +21,8 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.RelativeLayout;
 import androidx.annotation.Nullable;
@@ -99,6 +101,8 @@ public class LeanTubeActivity extends SDLActivity {
 	@Nullable private ProgressiveMediaSource.Factory audioSourceFactory;
 	private long bufferingStartedAtMs;
 
+	@Nullable private OnBackInvokedCallback backCallback;
+	private final Runnable backUpRunnable = () -> onNativeKeyUp(KeyEvent.KEYCODE_BACK);
 	private int originalDisplayModeId = -1;
 	private float appliedFrameRate = 0f;
 
@@ -188,6 +192,18 @@ public class LeanTubeActivity extends SDLActivity {
 			);
 			mLayout.addView(videoContainer, 0, containerParams);
 		}
+		// Android 13+ predictive back bypasses KEYCODE_BACK unless a callback is registered.
+		if (Build.VERSION.SDK_INT >= 33) {
+			backCallback = () -> {
+				mainHandler.removeCallbacks(backUpRunnable);
+				onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+				mainHandler.postDelayed(backUpRunnable, 50);
+			};
+			getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+				OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+				backCallback
+			);
+		}
 	}
 
 	@Override
@@ -209,6 +225,11 @@ public class LeanTubeActivity extends SDLActivity {
 
 	@Override
 	protected void onDestroy() {
+		mainHandler.removeCallbacks(backUpRunnable);
+		if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+			getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+			backCallback = null;
+		}
 		mainHandler.removeCallbacks(pollRunnable);
 		restoreDisplayMode();
 		if (exoPlayer != null) {
