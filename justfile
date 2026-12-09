@@ -119,7 +119,7 @@ test-packaging:
 check-packaging:
 	shellcheck packaging/linux/*.sh scripts/build-linux.sh scripts/install-odroid.sh scripts/install-webos.sh scripts/prepare-aur.sh scripts/test-packaging.sh
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/leantube-bin/PKGBUILD.in packaging/aur/leantube-git/PKGBUILD
-	desktop-file-validate app/linux/leantube.desktop
+	desktop-file-validate packaging/linux/leantube.desktop
 	if command -v actionlint >/dev/null 2>&1; then actionlint; fi
 
 # Check native YouTube and SponsorBlock HTTPS on the B9 without opening an app.

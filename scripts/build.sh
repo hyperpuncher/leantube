@@ -96,7 +96,7 @@ reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplay
 	-l:libcurl.so.4 -l:libssl.so.4 -l:libcrypto.so.4 -lz -lm -lpthread -ldl -lrt -latomic \
 	-Wl,--disable-new-dtags,-rpath,'$ORIGIN/lib' -o "$stage/$app_main"
 cp -a app/. "$stage/"
-rm -rf "$stage/linux"
+rm -f "$stage/icon.svg"
 mkdir -p "$stage/lib"
 cp -a "$WEBOS_PLATFORM/runtime/." "$stage/lib/"
 cp -a "$WEBOS_PLATFORM/licenses/." "$stage/licenses/"

@@ -7,8 +7,8 @@ bin=build/linux-$arch/release/leantube
 mkdir -p "$(dirname "$out")"
 tar --zstd -cf "$out" \
 	"$bin" \
-	app/linux/leantube.desktop \
-	app/linux/leantube.svg \
+	packaging/linux/leantube.desktop \
+	app/icon.svg \
 	packaging/linux/install.sh \
 	LICENSE \
 	app/fonts/OFL.txt \
