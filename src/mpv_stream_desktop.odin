@@ -4,6 +4,7 @@ package main
 import "./http"
 import "base:runtime"
 import "core:c"
+import "core:fmt"
 import "core:strings"
 import "core:sync"
 import curl "vendor:curl"
@@ -44,12 +45,27 @@ MPV_Stream_Sources :: struct {
 @(private = "file")
 MPV_Range_Stream :: struct {
 	reader:    http.Range_Reader,
+	label:     string,
 	cancelled: bool,
 }
 
 @(private = "file")
 mpv_is_cancelled :: proc(arg: rawptr) -> bool {
 	return sync.atomic_load(&(cast(^MPV_Range_Stream)arg).cancelled)
+}
+
+@(private = "file")
+mpv_on_attempt :: proc(arg: rawptr, at: i64, valid: bool, result: curl.code) {
+	if valid || mpv_is_cancelled(arg) {return}
+	s := cast(^MPV_Range_Stream)arg
+	fmt.eprintf(
+		"stream %s retry offset=%d curl=%v status=%d proto=%d\n",
+		s.label,
+		at,
+		result,
+		s.reader.cur_status,
+		s.reader.protocol,
+	)
 }
 
 @(private = "file")
@@ -105,33 +121,37 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 	context = runtime.default_context()
 	sources := cast(^MPV_Stream_Sources)user_data
 	if sources == nil || uri == nil || info == nil {return MPV_ERROR_LOADING_FAILED}
-	target: string
+	target, label: string
 	block := http.RANGE_VIDEO_BYTES
 	switch string(uri) {
 	case "leantube://video":
-		target = sources.video_url
+		target, label = sources.video_url, "video"
 	case "leantube://audio":
-		target = sources.audio_url
+		target, label = sources.audio_url, "audio"
 		block = http.RANGE_AUDIO_BYTES
 	}
 	if target == "" {return MPV_ERROR_LOADING_FAILED}
 	handle := curl.easy_init()
 	if handle == nil {return MPV_ERROR_LOADING_FAILED}
 	s := new(MPV_Range_Stream)
+	s.label = label
 	s.reader = {
-		handle          = handle,
-		url             = strings.clone(target),
-		user_agent      = sources.ua != nil ? string(sources.ua) : "leantube",
-		block           = block,
-		timeout_ms      = http.RANGE_TIMEOUT_MS,
-		low_speed_limit = http.RANGE_LOW_SPEED_LIMIT,
-		low_speed_time  = http.RANGE_LOW_SPEED_TIME,
-		max_retries     = 2,
-		http3           = true,
-		is_cancelled    = mpv_is_cancelled,
-		cancel_user     = s,
-		bytes           = make([dynamic]u8, 0, block),
-		total           = -1,
+		handle                 = handle,
+		url                    = strings.clone(target),
+		user_agent             = sources.ua != nil ? string(sources.ua) : "leantube",
+		block                  = block,
+		timeout_ms             = http.RANGE_TIMEOUT_MS,
+		low_speed_limit        = http.RANGE_LOW_SPEED_LIMIT,
+		low_speed_time         = http.RANGE_LOW_SPEED_TIME,
+		max_retries            = 2,
+		http3                  = true,
+		receive_buffer_request = 2 * 1024 * 1024,
+		is_cancelled           = mpv_is_cancelled,
+		cancel_user            = s,
+		on_attempt             = mpv_on_attempt,
+		attempt_user           = s,
+		bytes                  = make([dynamic]u8, 0, block),
+		total                  = -1,
 	}
 	// Fetch a small initial range so size_fn reports total length without delaying resumes.
 	if !http.range_fetch(&s.reader, 0, http.RANGE_INITIAL_BYTES) {
