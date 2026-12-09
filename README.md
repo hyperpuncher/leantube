@@ -1,6 +1,6 @@
 # leantube
 
-lightweight native YouTube client for webOS, Android TV, and Linux
+lightweight native YouTube client for webOS, Android, and Linux
 
 ![leantube subscriptions](.github/screenshots/subscriptions.webp)
 
