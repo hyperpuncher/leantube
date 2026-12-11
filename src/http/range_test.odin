@@ -5,6 +5,7 @@ package http
 
 import "core:c"
 import "core:testing"
+import curl "vendor:curl"
 
 @(test)
 range_response_must_match_requested_bytes :: proc(t: ^testing.T) {
@@ -68,4 +69,23 @@ parse_cache_max_age_respects_rfc9110 :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	_, ok = parse_cache_max_age("private")
 	testing.expect(t, !ok)
+}
+
+@(test)
+range_keeps_http3_on_transient_retries_after_h3_worked :: proc(t: ^testing.T) {
+	r := Range_Reader {
+		http3 = true,
+	}
+	// QUIC-level errors fall back immediately.
+	testing.expect(t, range_should_fallback_tcp(&r, .E_HTTP3, 2))
+	testing.expect(t, range_should_fallback_tcp(&r, .E_QUIC_CONNECT_ERROR, 2))
+	// Timeout before H3 has ever worked retries H3 first, then falls back on last retry.
+	testing.expect(t, !range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 2))
+	testing.expect(t, range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 1))
+	// Once H3 has succeeded on this reader, transient timeouts stay on H3.
+	r.protocol = curl.HTTP_VERSION_3
+	testing.expect(t, !range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 1))
+	// Strict H3 never falls back even on QUIC errors.
+	r.strict_h3 = true
+	testing.expect(t, !range_should_fallback_tcp(&r, .E_HTTP3, 1))
 }
