@@ -72,16 +72,12 @@ http_fetch :: proc(h: ^Http, at: i64, chunk_override: int = 0) -> bool {
 			h.low_speed_time = http.RANGE_LOW_SPEED_TIME
 		}
 		h.max_retries = 1
-		h.http3 = h.mode == "curl-auto" || h.mode == "curl-h3"
-		h.strict_h3 = h.mode == "curl-h3"
 		h.is_cancelled = http_is_cancelled
 		h.cancel_user = &h.cancel
 		h.on_attempt = http_on_attempt
 		h.attempt_user = h
 	}
-	ok := http.range_fetch(&h.reader, at, chunk_override)
-	if h.mode == "curl-auto" && !h.http3 {h.mode = "curl-reuse"}
-	return ok
+	return http.range_fetch(&h.reader, at, chunk_override)
 }
 
 http_close :: proc(h: ^Http) {

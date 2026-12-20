@@ -150,7 +150,6 @@ mpv_stream_open :: proc "c" (user_data: rawptr, uri: cstring, info: ^MPV_Stream_
 		low_speed_limit        = http.RANGE_LOW_SPEED_LIMIT,
 		low_speed_time         = http.RANGE_LOW_SPEED_TIME,
 		max_retries            = 2,
-		http3                  = true,
 		receive_buffer_request = 2 * 1024 * 1024,
 		is_cancelled           = mpv_is_cancelled,
 		cancel_user            = s,

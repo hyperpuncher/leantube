@@ -19,11 +19,6 @@ RANGE_AUDIO_BYTES :: 256 * 1024
 RANGE_TIMEOUT_MS :: 15000
 RANGE_LOW_SPEED_LIMIT :: 64 * 1024
 RANGE_LOW_SPEED_TIME :: 4
-// Fall back from HTTP/3 to TCP if QUIC throughput cannot keep up with HD/4K streams.
-RANGE_H3_MIN_SAMPLE_BYTES :: 512 * 1024
-RANGE_H3_MIN_BYTES_PER_S :: 1536 * 1024
-RANGE_H3_SEVERE_BYTES_PER_S :: 512 * 1024
-RANGE_H3_SLOW_CHUNKS :: 2
 
 // Maximum lifetime for a cached 302 redirect target even if Cache-Control allows longer.
 MAX_REDIRECT_CACHE_S :: 600
@@ -31,7 +26,7 @@ MAX_REDIRECT_CACHE_S :: 600
 Range_Attempt_Callback :: #type proc(user: rawptr, at: i64, valid: bool, result: curl.code)
 Range_Cancel_Callback :: #type proc(user: rawptr) -> bool
 
-// Bounded HTTP byte-range reader over libcurl (HTTP/3 with TCP retry fallback).
+// Bounded HTTP/1.1 byte-range reader over libcurl with connection reuse.
 // Each fetch fills bytes[] completely before returning so partial or stalled transfers
 // never reach the caller and no open socket sits idle between reads.
 Range_Reader :: struct {
@@ -44,8 +39,6 @@ Range_Reader :: struct {
 	low_speed_limit:                               c.long,
 	low_speed_time:                                c.long,
 	max_retries:                                   int,
-	http3:                                         bool,
-	strict_h3:                                     bool,
 	receive_buffer_request, receive_buffer_actual: c.int,
 	is_cancelled:                                  Range_Cancel_Callback,
 	cancel_user:                                   rawptr,
@@ -58,7 +51,6 @@ Range_Reader :: struct {
 	// Internal curl configuration and RFC-9110 redirect cache state.
 	owns_global:                                   bool,
 	configured:                                    bool,
-	configured_version:                            c.long,
 	active_is_resolved:                            bool,
 	active_url_dirty:                              bool,
 	resolved_url:                                  string,
@@ -68,7 +60,6 @@ Range_Reader :: struct {
 	redirect_cache_ok:                             bool,
 	redirect_max_age:                              i64,
 	hop_max_age:                                   i64,
-	slow_h3_chunks:                                int,
 }
 
 parse_content_range :: proc(line: string) -> (first, last, total: i64, ok: bool) {
@@ -226,34 +217,18 @@ range_progress :: proc "c" (
 }
 
 @(private = "file")
-range_want_version :: proc(r: ^Range_Reader) -> c.long {
-	if r.strict_h3 {return c.long(curl.HTTP_VERSION_3ONLY)}
-	if r.http3 {return c.long(curl.HTTP_VERSION_3)}
-	return c.long(curl.HTTP_VERSION_1_1)
-}
-
-@(private = "file")
 range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	if r.handle == nil {return .E_FAILED_INIT}
 	target := strings.clone_to_cstring(target_url)
 	defer delete(target)
 	ua := strings.clone_to_cstring(r.user_agent != "" ? r.user_agent : "leantube")
 	defer delete(ua)
-	version := range_want_version(r)
 	protocols := cstring(strings.has_prefix(r.url, "http://") ? "http,https" : "https")
 	timeout := r.timeout_ms > 0 ? r.timeout_ms : RANGE_TIMEOUT_MS
 
 	curl.easy_reset(r.handle)
 	curl.easy_setopt(r.handle, .URL, target) or_return
-	if err := curl.easy_setopt(r.handle, .HTTP_VERSION, version); err != .E_OK {
-		if r.http3 && !r.strict_h3 {
-			r.http3 = false
-			version = c.long(curl.HTTP_VERSION_1_1)
-			curl.easy_setopt(r.handle, .HTTP_VERSION, version) or_return
-		} else {
-			return err
-		}
-	}
+	curl.easy_setopt(r.handle, .HTTP_VERSION, c.long(curl.HTTP_VERSION_1_1)) or_return
 	curl.easy_setopt(r.handle, .PROTOCOLS_STR, protocols) or_return
 	curl.easy_setopt(r.handle, .FOLLOWLOCATION, c.long(1)) or_return
 	curl.easy_setopt(r.handle, .MAXREDIRS, c.long(5)) or_return
@@ -289,7 +264,6 @@ range_configure :: proc(r: ^Range_Reader, target_url: string) -> curl.code {
 	curl.easy_setopt(r.handle, .XFERINFODATA, rawptr(r)) or_return
 
 	r.configured = true
-	r.configured_version = version
 	r.active_url_dirty = false
 	return .E_OK
 }
@@ -311,8 +285,7 @@ range_prepare :: proc(
 	fresh: bool,
 ) -> curl.code {
 	if r.handle == nil {return .E_FAILED_INIT}
-	want_version := range_want_version(r)
-	if !r.configured || r.configured_version != want_version {
+	if !r.configured {
 		range_configure(r, target_url) or_return
 		r.active_is_resolved = using_resolved
 	} else if r.active_url_dirty || r.active_is_resolved != using_resolved {
@@ -349,39 +322,12 @@ range_valid_response :: proc(r: ^Range_Reader, at, end: i64, status: c.long) -> 
 	)
 }
 
-@(private = "package")
-range_should_fallback_tcp :: proc(r: ^Range_Reader, code: curl.code, retries_left: int) -> bool {
-	if r.strict_h3 || !r.http3 {return false}
-	return code != .E_OK || retries_left == 1
-}
-
-@(private = "package")
-range_check_h3_throughput :: proc(r: ^Range_Reader, bytes: int, elapsed: time.Duration) {
-	if r.strict_h3 || !r.http3 || r.protocol != curl.HTTP_VERSION_3 {return}
-	if bytes < RANGE_H3_MIN_SAMPLE_BYTES {return}
-	elapsed_ms := max(i64(elapsed / time.Millisecond), 1)
-	bytes_per_s := i64(bytes) * 1000 / elapsed_ms
-	if bytes_per_s >= RANGE_H3_MIN_BYTES_PER_S {
-		r.slow_h3_chunks = 0
-		return
-	}
-	r.slow_h3_chunks += 1
-	if bytes_per_s < RANGE_H3_SEVERE_BYTES_PER_S || r.slow_h3_chunks >= RANGE_H3_SLOW_CHUNKS {
-		r.http3 = false
-		r.slow_h3_chunks = 0
-		range_clear_redirect(r)
-		log.warnf("reader: slow HTTP/3 (%d KiB/s), falling back to TCP", bytes_per_s / 1024)
-	}
-}
-
 @(private = "file")
 range_retryable :: proc(code: curl.code, status: c.long) -> bool {
 	return(
 		code == .E_RECV_ERROR ||
 		code == .E_PARTIAL_FILE ||
 		code == .E_OPERATION_TIMEDOUT ||
-		code == .E_HTTP3 ||
-		code == .E_QUIC_CONNECT_ERROR ||
 		code == .E_GOT_NOTHING ||
 		(code == .E_OK &&
 				(status == 429 ||
@@ -436,10 +382,7 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 		r.connections += connections
 		if protocol != 0 {r.protocol = protocol}
 
-		valid :=
-			result == .E_OK &&
-			(!r.strict_h3 || protocol == curl.HTTP_VERSION_3) &&
-			range_valid_response(r, at, end, status)
+		valid := result == .E_OK && range_valid_response(r, at, end, status)
 		if r.on_attempt != nil {r.on_attempt(r.attempt_user, at, valid, result)}
 
 		if valid {
@@ -456,7 +399,6 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 					r.retries,
 				)
 			}
-			range_check_h3_throughput(r, len(r.bytes), fetch_elapsed)
 			return true
 		}
 
@@ -480,19 +422,16 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			)
 			return false
 		}
-		fallback_tcp := range_should_fallback_tcp(r, result, retries_left)
 		log.warnf(
-			"reader retry curl=%d status=%d offset=%d proto=%d fallback_tcp=%v",
+			"reader retry curl=%d status=%d offset=%d proto=%d",
 			result,
 			status,
 			at,
 			protocol,
-			fallback_tcp,
 		)
 		retries_left -= 1
 		r.retries += 1
 		fresh = true
-		if fallback_tcp {r.http3 = false}
 	}
 }
 

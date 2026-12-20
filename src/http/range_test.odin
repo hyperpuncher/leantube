@@ -5,8 +5,6 @@ package http
 
 import "core:c"
 import "core:testing"
-import "core:time"
-import curl "vendor:curl"
 
 @(test)
 range_response_must_match_requested_bytes :: proc(t: ^testing.T) {
@@ -70,33 +68,4 @@ parse_cache_max_age_respects_rfc9110 :: proc(t: ^testing.T) {
 	testing.expect(t, !ok)
 	_, ok = parse_cache_max_age("private")
 	testing.expect(t, !ok)
-}
-
-@(test)
-range_tcp_fallback_policy :: proc(t: ^testing.T) {
-	r := Range_Reader {
-		http3    = true,
-		protocol = curl.HTTP_VERSION_3,
-	}
-	defer delete(r.resolved_url)
-	// Transport errors fall back immediately; HTTP 5xx/429 falls back only on last retry.
-	testing.expect(t, range_should_fallback_tcp(&r, .E_OPERATION_TIMEDOUT, 2))
-	testing.expect(t, !range_should_fallback_tcp(&r, .E_OK, 2))
-	testing.expect(t, range_should_fallback_tcp(&r, .E_OK, 1))
-	// One slow chunk resets after a fast chunk; two consecutive slow chunks switch to TCP.
-	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
-	range_check_h3_throughput(&r, 1024 * 1024, 400 * time.Millisecond)
-	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
-	testing.expect(t, r.http3)
-	range_check_h3_throughput(&r, 1024 * 1024, time.Second)
-	testing.expect(t, !r.http3)
-	// Severe throttling (< 512 KiB/s) switches on a single chunk.
-	r.http3 = true
-	range_check_h3_throughput(&r, 1024 * 1024, 3 * time.Second)
-	testing.expect(t, !r.http3)
-	// Strict H3 never falls back on errors or throttling.
-	r.http3, r.strict_h3 = true, true
-	testing.expect(t, !range_should_fallback_tcp(&r, .E_HTTP3, 1))
-	range_check_h3_throughput(&r, 1024 * 1024, 10 * time.Second)
-	testing.expect(t, r.http3)
 }

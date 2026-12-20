@@ -152,7 +152,7 @@ load_video :: proc(
 		stream.url,
 		stream.audio_url,
 		{
-			mode = "curl-auto",
+			mode = "curl-reuse",
 			user_agent = ua,
 			decoder_preroll = true,
 			start = start / 1000,

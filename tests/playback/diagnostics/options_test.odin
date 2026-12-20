@@ -5,11 +5,11 @@ import "core:testing"
 
 @(test)
 transport_options_bound_the_sample_and_reject_invalid_ranges :: proc(t: ^testing.T) {
-	for args in ([][]string{{"ffmpeg", "64", "0"}, {"curl-h3", "0", "0"}, {"curl-h3", "257", "0"}, {"curl-h3", "64", "-1"}, {"curl-h3", "1", "1.5"}, {"curl-h3", "1", "9223372036854775807"}}) {
+	for args in ([][]string{{"ffmpeg", "64", "0"}, {"curl-reuse", "0", "0"}, {"curl-reuse", "257", "0"}, {"curl-reuse", "64", "-1"}, {"curl-reuse", "1", "1.5"}, {"curl-reuse", "1", "9223372036854775807"}}) {
 		_, ok := transport_options(args)
 		testing.expect(t, !ok)
 	}
-	o, ok := transport_options({"curl-h3", "64", "536870912"})
+	o, ok := transport_options({"curl-reuse", "64", "536870912"})
 	testing.expect(t, ok && o.count == 64 && o.offset == 536870912)
 }
 
@@ -25,6 +25,4 @@ options_reject_invalid_inputs :: proc(t: ^testing.T) {
 		_, accepted := parse_options({mode, "12", "0"})
 		testing.expect(t, !accepted)
 	}
-	h3, h3_ok := parse_options({"curl-h3", "12", "0", "4", "30"})
-	testing.expect(t, h3_ok && h3.mode == "curl-h3")
 }

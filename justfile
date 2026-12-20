@@ -234,7 +234,7 @@ bench-reader player_json output mode="ffmpeg" seconds="90" start="0" seek_after=
 
 # Feed the LG decoder through the small C interface. Requires a free, active TV.
 [group('bench')]
-bench-decoder player_json output mode="curl-h3" seconds="60" start="0" seek_after="-1" seek_to="0":
+bench-decoder player_json output mode="curl-reuse" seconds="60" start="0" seek_after="-1" seek_to="0":
 	bun tests/playback/reader.ts --decode {{quote(player_json)}} {{quote(output)}} {{quote(mode)}} {{quote(seconds)}} {{quote(start)}} {{quote(seek_after)}} {{quote(seek_to)}}
 
 # Run the same input selection and queue checks on the host, without TV access.
@@ -244,11 +244,11 @@ bench-reader-host player_json output mode="ffmpeg" seconds="90" start="0" seek_a
 
 # Read bounded ranges without FFmpeg, audio, playback pacing, or media files.
 [group('bench')]
-bench-transport player_json output mode="curl-h3" mib="64" byte_offset="0":
+bench-transport player_json output mode="curl-reuse" mib="64" byte_offset="0":
 	bun tests/playback/reader.ts --transport {{quote(player_json)}} {{quote(output)}} {{quote(mode)}} {{quote(mib)}} {{quote(byte_offset)}}
 
 [group('bench')]
-bench-transport-host player_json output mode="curl-h3" mib="64" byte_offset="0": bench-host
+bench-transport-host player_json output mode="curl-reuse" mib="64" byte_offset="0": bench-host
 	bun tests/playback/reader.ts --host --transport {{quote(player_json)}} {{quote(output)}} {{quote(mode)}} {{quote(mib)}} {{quote(byte_offset)}}
 
 # Run the headless ABI/layout regression on the TV, without opening an app.

@@ -43,7 +43,7 @@ public final class LeanTubeHttp {
 		static Object create(Context context) {
 			return new HttpEngine.Builder(context.getApplicationContext())
 				.setUserAgent("leantube")
-				.setEnableQuic(true)
+				.setEnableQuic(false)
 				.setEnableHttp2(true)
 				.setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISABLED, 0L)
 				.build();

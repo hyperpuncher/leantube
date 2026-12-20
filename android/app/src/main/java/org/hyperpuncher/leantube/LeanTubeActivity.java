@@ -433,7 +433,7 @@ public class LeanTubeActivity extends SDLActivity {
 				});
 				primaryFactory = HttpEngineSupport.createFactory(engine, httpExecutor);
 				fallbackFactory = tcpFactory;
-				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/3+HTTP/2) fallback=TCP");
+				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/2) fallback=TCP");
 			} catch (Throwable t) {
 				if (httpExecutor != null) {
 					httpExecutor.shutdown();
