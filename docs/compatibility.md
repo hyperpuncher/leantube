@@ -46,7 +46,9 @@ available APIs rather than TV model:
   key delivery on UJ630V).
 - **codec limits**: queried from firmware via `videoLimits`, falling back to
   H.264 1080p60 and VP9 (including Profile 2 HDR10) 2160p60. AV1 is excluded
-  when absent (UJ630V accepts AV1 but renders black).
+  when absent (UJ630V accepts AV1 but renders black). if the decoder rejects an
+  HDR stream before its first frame (60UH8507-ZA, webOS 3.4.3), the video
+  reloads in SDR at the same position and HDR stays off for the session.
 - **video metadata**: ACB `setMediaVideoData` includes `pixelAspectRatio` and
   `data3D`. webOS 3.4 rejects it without them (`ERROR_06`) and leaves the video
   plane black.
