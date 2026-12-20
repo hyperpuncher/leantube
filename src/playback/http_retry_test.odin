@@ -81,7 +81,7 @@ interrupted_ranges_retry_once_without_returning_partial_bytes :: proc(t: ^testin
 			cancel = {state = &s},
 			handle = curl.easy_init(),
 			url = fmt.aprintf("%s%s", HTTP_TEST_SERVER, path),
-			mode = path == "/timeout" ? "curl-auto" : "curl-reuse",
+			mode = "curl-reuse",
 			block = 16,
 			total = 64,
 		}
