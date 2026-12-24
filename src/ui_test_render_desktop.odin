@@ -237,4 +237,14 @@ check_text_fitting :: proc() {
 	assert(wrapped_height <= 2 * line_height, "a fitted title must wrap to two lines at most")
 	fits, fits_owned, fits_lines := fit_wrapped(fonts[.Small], "short title", 400, 2)
 	assert(!fits_owned && fits_lines == 1 && fits == "short title")
+	// Explicit newlines keep Clay line count equal to shape.lines even at tight widths.
+	boundary := "Someone Built Claude Code, but for Hacking"
+	bw, bw_ok := measure_text_width(fonts[.Small], boundary)
+	assert(bw_ok && bw > 20)
+	for delta in ([5]c.int{-4, -1, 0, 1, 4}) {
+		s, b_owned, n := fit_wrapped(fonts[.Small], boundary, bw + delta, 2)
+		assert(1 + strings.count(s, "\n") == n, "wrapped newlines must match line count")
+		assert(!strings.has_suffix(s, "\n"), "wrapped title must not end with an empty line")
+		if b_owned {delete(s)}
+	}
 }

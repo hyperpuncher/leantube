@@ -405,7 +405,7 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 					childAlignment = {x = align_x},
 				},
 			},
-			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Words, align = text_align)}
+			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Newlines, align = text_align)}
 			if shape.channel_line {
 				if clay.UI(clay.ID("card-channel", u32(index)))(
 				{

@@ -410,8 +410,8 @@ fit_text :: proc(
 }
 
 // Wrap text into at most max_lines at width, ellipsizing the last visible line.
-// Return a borrowed string when everything fits; otherwise the caller owns it.
-// SDL_ttf wraps the text, so the line count matches the drawn result exactly.
+// Return a borrowed string when everything fits on one line; otherwise the caller
+// owns a newline-separated string so Clay renders the exact wrapped lines.
 fit_wrapped :: proc(
 	font: ^ttf.Font,
 	text: string,
@@ -423,26 +423,39 @@ fit_wrapped :: proc(
 	int,
 ) {
 	if text == "" || width <= 0 || max_lines < 1 {return text, false, 1}
-	line_height := c.int(ttf.GetFontHeight(font))
-	if line_height <= 0 {return text, false, 1}
 	// Measurement needs shaping only, not renderer glyph uploads.
 	value := ttf.CreateText(nil, font, raw_data(text), c.size_t(len(text)))
 	if value == nil {return text, false, 1}
 	defer ttf.DestroyText(value)
 	if !ttf.SetTextWrapWidth(value, width) {return text, false, 1}
-	_, bounds_height: c.int
-	if !ttf.GetTextSize(value, nil, &bounds_height) {return text, false, 1}
-	lines := clamp((bounds_height + line_height - 1) / line_height, 1, c.int(max_lines))
-	if bounds_height <= line_height * c.int(max_lines) {return text, false, int(lines)}
-	line: ttf.SubString
-	if !ttf.GetTextSubStringForLine(value, c.int(max_lines - 1), &line) {return text, false, 1}
-	line_end := line.offset + line.length
-	if int(line_end) >= len(text) {return text, false, int(lines)}
-	// Force the ellipsis: the visible line may fit, but text follows it.
-	fitted, owned := fit_text(font, text[line.offset:line_end], width, true)
-	if !owned {return text, false, int(lines)}
-	defer delete(fitted)
-	return strings.concatenate({text[:line.offset], fitted}), true, int(lines)
+	if !ttf.GetTextSize(value, nil, nil) {return text, false, 1}
+	total_lines := int(value.num_lines)
+	if total_lines <= 1 {return text, false, 1}
+	count := min(total_lines, max_lines)
+	builder := strings.builder_make_len_cap(0, len(text) + count)
+	emitted := 0
+	for i in 0 ..< count {
+		sub: ttf.SubString
+		if !ttf.GetTextSubStringForLine(value, c.int(i), &sub) {break}
+		start := clamp(int(sub.offset), 0, len(text))
+		end := clamp(int(sub.offset + sub.length), start, len(text))
+		line := strings.trim_right_space(text[start:end])
+		owned := false
+		if i == count - 1 && total_lines > max_lines && strings.trim_space(text[end:]) != "" {
+			// Force the ellipsis: the visible line may fit, but text follows it.
+			line, owned = fit_text(font, line, width, true)
+		}
+		defer if owned {delete(line)}
+		if line == "" && emitted > 0 {continue}
+		if emitted > 0 {strings.write_byte(&builder, '\n')}
+		strings.write_string(&builder, line)
+		emitted += 1
+	}
+	if emitted == 0 {
+		strings.builder_destroy(&builder)
+		return text, false, 1
+	}
+	return strings.to_string(builder), true, emitted
 }
 
 close_text :: proc() {
