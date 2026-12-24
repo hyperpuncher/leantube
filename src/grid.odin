@@ -272,7 +272,9 @@ grid_layout :: proc() {
 video_card :: proc(index: int, metrics: Grid_Metrics) {
 	video := catalog.videos[index]
 	shape := card_shape(video)
-	corners := clay.CornerRadiusAll(scaled(12))
+	cover_radius := scaled(12)
+	corners := clay.CornerRadiusAll(cover_radius)
+	card_radius := cover_radius + metrics.padding
 	// The chip pads a line box, not the digits, so lift their ink instead.
 	chip_top := u16(max(0, i32(spacing(4)) - digit_ink_shift[.Caption]))
 	chip_bottom := u16(i32(spacing(4)) + digit_ink_shift[.Caption])
@@ -305,7 +307,7 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 			childGap = u16(metrics.card_gap),
 		},
 		backgroundColor = focused ? COLOR_TEXT : pointer_hovered(clay.ID("video", u32(index))) ? COLOR_SURFACE : clay.Color{},
-		cornerRadius = clay.CornerRadiusAll(scaled(16)),
+		cornerRadius = clay.CornerRadiusAll(card_radius),
 	},
 	) {
 		if clay.UI(clay.ID("cover", u32(index)))(
