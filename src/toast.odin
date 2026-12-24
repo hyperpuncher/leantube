@@ -24,7 +24,15 @@ toast_layout :: proc() {
 	portrait := mobile_portrait()
 	attach: clay.FloatingAttachPointType = portrait ? .CenterBottom : .RightBottom
 	offset_x := portrait ? f32(0) : -(safe_right + scaled(32))
-	offset_y := -(safe_bottom + scaled(portrait && browsing ? 104 : 32))
+	bottom_inset: f32
+	if !browsing && player_controls_visible() {
+		bottom_inset = scaled(portrait ? 196 : (mobile_device ? 128 : 112))
+	} else if portrait && browsing {
+		bottom_inset = scaled(104)
+	} else {
+		bottom_inset = scaled(32)
+	}
+	offset_y := -(safe_bottom + bottom_inset)
 	radius := scaled(14)
 	if clay.UI(clay.ID("toast"))(
 	{

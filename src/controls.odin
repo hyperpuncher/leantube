@@ -151,10 +151,8 @@ adjust_player_volume_with_notice :: proc(delta: int) {
 }
 
 @(private = "file")
-step_player_speed_with_notice :: proc(delta: int) {
-	if step_player_speed(delta) {
-		show_notice(fmt.bprintf(player_toast_buf[:], "Speed %g×", rate))
-	}
+step_player_speed_with_controls :: proc(delta: int) {
+	_ = step_player_speed(delta)
 	show_player_controls()
 	dirty = true
 }
@@ -251,13 +249,13 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 		}
 	case sdl.K_LESS, sdl.K_GREATER:
 		if plain {
-			step_player_speed_with_notice(code == sdl.K_GREATER ? 1 : -1)
+			step_player_speed_with_controls(code == sdl.K_GREATER ? 1 : -1)
 			return
 		}
 	case sdl.K_COMMA, sdl.K_PERIOD:
 		if plain {
 			if shifted {
-				step_player_speed_with_notice(code == sdl.K_PERIOD ? 1 : -1)
+				step_player_speed_with_controls(code == sdl.K_PERIOD ? 1 : -1)
 				return
 			}
 			if player_frame_step(code == sdl.K_PERIOD ? 1 : -1) {
@@ -1153,7 +1151,7 @@ digits_label :: proc(text: string, color: clay.Color = COLOR_TEXT) {
 }
 
 @(private = "file")
-player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu, lit: bool) {
+player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu) {
 	focused :=
 		(!touch_mode && player_focus == .Controls && player_control_cursor == ctrl) ||
 		player_menu == ctrl
@@ -1162,7 +1160,7 @@ player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu, lit
 	tint: ^clay.Color
 	if focused {
 		tint = &TINT_DARK
-	} else if !lit && !hovered {
+	} else if !hovered {
 		tint = &TINT_MUTED
 	}
 	h := player_pill_height()
@@ -1179,21 +1177,14 @@ player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu, lit
 }
 
 @(private = "file")
-player_text_pill :: proc(
-	id: clay.ElementId,
-	text: string,
-	ctrl: Player_Menu,
-	selectable: bool,
-	lit: bool,
-) {
+player_text_pill :: proc(id: clay.ElementId, text: string, ctrl: Player_Menu, selectable: bool) {
 	focused :=
 		selectable &&
 		((!touch_mode && player_focus == .Controls && player_control_cursor == ctrl) ||
 				player_menu == ctrl)
 	hovered := selectable && pointer_hovered(id)
-	bg :=
-		focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : lit ? COLOR_CONTROL : selectable ? STEPPER_FILL : clay.Color{}
-	fg := focused ? COLOR_BACKGROUND : (lit || hovered) ? COLOR_TEXT : COLOR_MUTED
+	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
+	fg := focused ? COLOR_BACKGROUND : hovered ? COLOR_TEXT : COLOR_MUTED
 	h := player_pill_height()
 	if clay.UI(id)(
 	{
@@ -1233,28 +1224,22 @@ player_toggle_button :: proc() {
 @(private = "file")
 player_action_pills :: proc(speed, quality: string) {
 	if speed != "" {
-		player_text_pill(clay.ID("rate"), speed, .Speed, true, rate != 1)
+		player_text_pill(clay.ID("rate"), speed, .Speed, true)
 	}
 	if len(player_audio_tracks) > 1 {
-		player_icon_pill(clay.ID("player-audio"), .Audio_Lines, .Audio, player_audio_index > 0)
+		player_icon_pill(clay.ID("player-audio"), .Audio_Lines, .Audio)
 	}
 	if len(player_subtitles) > 0 {
-		player_icon_pill(
-			clay.ID("player-subtitles"),
-			.Captions,
-			.Subtitles,
-			player_subtitle_index >= 0,
-		)
+		player_icon_pill(clay.ID("player-subtitles"), .Captions, .Subtitles)
 	}
 	if quality != "" {
-		player_text_pill(clay.ID("quality"), quality, .Quality, len(player_qualities) > 1, false)
+		player_text_pill(clay.ID("quality"), quality, .Quality, len(player_qualities) > 1)
 	}
 	if player_fullscreen_supported() {
 		player_icon_pill(
 			clay.ID("player-fullscreen"),
 			player_is_fullscreen() ? .Minimize : .Maximize,
 			.Fullscreen,
-			false,
 		)
 	}
 }

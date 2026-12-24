@@ -391,4 +391,26 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(math.abs(timeline.seek_target_ms - duration_ms * 0.60) < 250)
 	model.seek_done(&timeline)
 	clay.SetPointerState({-1, -1}, false)
+
+	// Stepping speed must not show a toast, and player toasts must sit above visible controls.
+	toast_until, notice = 0, ""
+	prev_rate := rate
+	player_key(sdl.K_GREATER)
+	assert(rate > prev_rate && toast_until == 0, "speed change must not show a toast")
+	show_player_controls()
+	show_notice("Volume 80%")
+	assert(render(renderer))
+	controls_box := clay.GetElementData(clay.ID("controls")).boundingBox
+	toast_up := clay.GetElementData(clay.ID("toast")).boundingBox
+	assert(
+		toast_up.y + toast_up.height <= controls_box.y + 1,
+		"toast must move above visible player controls",
+	)
+	toast_up_y := toast_up.y
+	hide_player_controls()
+	assert(!player_controls_visible())
+	assert(render(renderer))
+	toast_down := clay.GetElementData(clay.ID("toast")).boundingBox
+	assert(toast_down.y > toast_up_y, "toast must drop back down when player controls hide")
+	toast_until, notice = 0, ""
 }
