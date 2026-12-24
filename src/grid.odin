@@ -218,15 +218,16 @@ grid_layout :: proc() {
 			if search_loading && len(catalog.videos) == 0 {centered_spinner()}
 			rows := len(row_heights)
 			scroll_top := rows > 0 ? u16(math.round(metrics.leading)) : 0
+			scroll_bottom := rows > 0 ? u16(math.round(metrics.trailing)) : 0
 			if clay.UI(clay.ID("library-scroll"))(
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 					layoutDirection = .TopToBottom,
-					padding = {0, 0, scroll_top, 0},
+					padding = {0, 0, scroll_top, scroll_bottom},
 					childGap = u16(metrics.gap),
 				},
-				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+				clip = {vertical = true, childOffset = rounded_scroll_offset()},
 			},
 			) {
 				first, last := visible_rows()
@@ -257,7 +258,6 @@ grid_layout :: proc() {
 					// The trailing gap is already part of row_offsets[rows].
 					list_spacer(row_offsets[rows] - row_offsets[last])
 				}
-				if !portrait && safe_bottom > 0 {list_spacer(safe_bottom)}
 			}
 		}
 		if portrait {mobile_bottom_bar()}

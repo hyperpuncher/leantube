@@ -6,6 +6,10 @@ import sdl "vendor:sdl3"
 
 AUTOSCROLL_DEADZONE :: 12
 AUTOSCROLL_MAX_SPEED :: 4500
+ROW_SCROLL_MS :: u64(160)
+
+row_scroll_anim: Anim_Float
+library_scroll_animate: bool
 
 autoscroll: struct {
 	active:         bool,
@@ -23,6 +27,11 @@ library_interactive :: proc() -> bool {
 		!login_screen &&
 		!search_editing \
 	)
+}
+
+rounded_scroll_offset :: proc() -> clay.Vector2 {
+	offset := clay.GetScrollOffset()
+	return {math.round(offset.x), math.round(offset.y)}
 }
 
 scroll_bounds :: proc(id: clay.ElementId) -> (pos: ^f32, limit: f32, ok: bool) {
@@ -56,8 +65,22 @@ autoscroll_moving :: proc() -> bool {
 	)
 }
 
+stop_row_scroll :: proc() {
+	row_scroll_anim = {}
+	library_scroll_animate = false
+}
+
+apply_row_scroll :: proc(now: u64) {
+	if !row_scroll_anim.active {return}
+	pos, limit, ok := scroll_bounds(clay.ID("library-scroll"))
+	if !ok {stop_row_scroll(); return}
+	target := clamp(row_scroll_anim.to, -limit, 0)
+	pos^ = clamp(anim_step(&row_scroll_anim, target, ROW_SCROLL_MS, now), -limit, 0)
+}
+
 scroll_animating :: proc() -> bool {return(
 		autoscroll_moving() ||
+		row_scroll_anim.active ||
 		touch.inertia_active ||
 		view_settle_frames > 0 ||
 		timeline_animating() \
@@ -122,25 +145,52 @@ render_autoscroll_indicator :: proc(renderer: ^sdl.Renderer) -> bool {
 }
 
 // Rows are virtualized, so reveal from row geometry instead of element bounds.
-reveal_selected_video :: proc() -> bool {
+reveal_selected_video :: proc(animate := false) -> bool {
 	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
 	if !scroll.found || scroll.scrollPosition == nil {return false}
 	row := selected / grid_columns
 	if row >= len(row_heights) {return false}
+	metrics := grid_metrics()
 	top := row_offsets[row]
 	bottom := top + row_heights[row]
-	position := scroll.scrollPosition^[1]
+	current := scroll.scrollPosition^[1]
 	height := scroll.scrollContainerDimensions.height
-	if top < -position {
-		position = -top
-	} else if bottom > -position + height {
-		position = -(bottom - height)
-	}
 	content := scroll.contentDimensions.height
+	// Keep vertical breathing room without exposing a sliver of an adjacent row.
+	slack := max(f32(0), (height - row_heights[row]) / 2)
+	top_inset := min(row == 0 ? metrics.leading : metrics.gap, slack)
+	bottom_inset := min(metrics.trailing, slack)
+	position := current
+	if top - top_inset < -current {
+		position = -(top - top_inset)
+	} else if bottom + bottom_inset > -current + height {
+		position = -(bottom + bottom_inset - height)
+	}
 	position = content > height ? clamp(position, height - content, 0) : 0
-	if position == scroll.scrollPosition^[1] {return false}
-	scroll.scrollPosition^[1] = position
+	if math.abs(position - current) < 0.5 {
+		stop_row_scroll()
+		return false
+	}
+	if !animate || instant_animations {
+		stop_row_scroll()
+		scroll.scrollPosition^[1] = position
+		return true
+	}
+	if !row_scroll_anim.active {anim_snap(&row_scroll_anim, current)}
+	scroll.scrollPosition^[1] = anim_step(
+		&row_scroll_anim,
+		position,
+		ROW_SCROLL_MS,
+		sdl.GetTicks(),
+	)
 	return true
+}
+
+consume_library_focus :: proc() -> bool {
+	animate := library_scroll_animate
+	library_focus_pending = false
+	library_scroll_animate = false
+	return reveal_selected_video(animate)
 }
 
 reveal_scroll_item :: proc(scroll_id, item_id: clay.ElementId) -> bool {

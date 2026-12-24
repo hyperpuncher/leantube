@@ -72,6 +72,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 	if browsing && search_key(code, window, mods) {return}
 	if browsing {
 		library_focus_pending = true
+		library_scroll_animate = true
 		switch code {
 		case sdl.K_ESCAPE, sdl.K_AC_BACK:
 			if rail_active == .Playlists && strings.has_prefix(browse_id, "VL") {

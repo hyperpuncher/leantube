@@ -297,7 +297,10 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	scroll_grid := clay.GetScrollContainerData(clay.ID("library-scroll"))
 	rows := len(row_heights)
 	assert(
-		math.abs(scroll_grid.contentDimensions.height - row_offsets[rows]) < 1,
+		math.abs(
+			scroll_grid.contentDimensions.height - (row_offsets[rows] + grid_metrics().trailing),
+		) <
+		1,
 		"spacers must preserve the complete grid height",
 	)
 	initial_view := clay.GetElementData(clay.ID("library-scroll")).boundingBox
@@ -335,16 +338,20 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 				before,
 				after,
 			)
+			grid_m := grid_metrics()
+			row := selected / grid_columns
+			top_pad := row == 0 ? grid_m.leading : grid_m.gap
 			now := clay.GetElementData(clay.ID("video", u32(selected))).boundingBox
 			assert(
-				now.y >= viewport.y && now.y + now.height <= viewport.y + viewport.height,
-				"keyboard selection must remain visible",
+				now.y >= viewport.y + top_pad - 1 &&
+				now.y + now.height <= viewport.y + viewport.height - grid_m.trailing + 1,
+				"keyboard selection must keep top and bottom padding",
 			)
 			if direction < 0 {
-				row := selected / grid_columns
 				top := row_offsets[row]
 				bottom := top + row_heights[row]
-				if top >= -before && bottom <= -before + scroll.scrollContainerDimensions.height {
+				if top >= -before + top_pad &&
+				   bottom <= -before + scroll.scrollContainerDimensions.height - grid_m.trailing {
 					assert(before == after, "moving to a fully visible row must not scroll")
 				}
 			}

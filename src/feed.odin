@@ -53,6 +53,7 @@ clear_catalog :: proc(keep_channel: bool = false) {
 // A new feed starts at its first card, with no stale focus or notice.
 begin_feed :: proc() {
 	stop_touch()
+	stop_row_scroll()
 	channel_focus, rail_focus = false, false
 	restore_selected = -1
 	page += 1
@@ -225,6 +226,7 @@ apply_catalog :: proc(result: ^Network_Result) {
 	catalog_revision += 1
 	notice = ""
 	if !result.append {
+		stop_row_scroll()
 		library_focus_pending = true
 		if signed_in && catalog.channel.id != "" && catalog.channel.subscribed == .Unknown {
 			request_channel_subscription()

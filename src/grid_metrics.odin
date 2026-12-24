@@ -12,7 +12,7 @@ Grid_Metrics :: struct {
 	padding, cover, gap:    f32,
 	card_gap, text_gap:     f32,
 	line, channel, meta:    f32,
-	leading:                f32,
+	leading, trailing:      f32,
 }
 
 grid_content_margins :: proc() -> (left, right: u16) {
@@ -41,6 +41,7 @@ grid_metrics :: proc() -> Grid_Metrics {
 	} else {
 		leading = f32(spacing(mobile_land ? 16 : 32)) + safe_top
 	}
+	trailing := gap + (portrait ? 0 : safe_bottom)
 	return {
 		card_width = card_width,
 		text_width = card_width - padding * 2,
@@ -54,6 +55,7 @@ grid_metrics :: proc() -> Grid_Metrics {
 		meta       = f32(ttf.GetFontHeight(fonts[.Caption])),
 		// Scrolls away, but leaves the same first-row inset as the old padding.
 		leading    = leading,
+		trailing   = trailing,
 	}
 }
 

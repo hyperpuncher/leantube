@@ -300,6 +300,7 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 		case sdl.K_DOWN:
 			channel_focus = false
 			library_focus_pending = true
+			library_scroll_animate = true
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			if channel_cursor < len(catalog.channel.tabs) {
 				activate_channel_option(channel_cursor)

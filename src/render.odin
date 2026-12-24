@@ -222,6 +222,11 @@ render :: proc(
 	apply_touch_inertia(sdl.GetTicksNS())
 	if browsing {
 		apply_autoscroll(now)
+		if wheel != 0 || autoscroll_moving() || touch.dragging || touch.inertia_active {
+			stop_row_scroll()
+		} else {
+			apply_row_scroll(now)
+		}
 		clay.UpdateScrollContainers(false, {0, wheel * scaled(12)}, dt)
 	} else if player_menu_open() && wheel != 0 {
 		if pos, limit, ok := scroll_bounds(clay.ID("player-menu-scroll")); ok {
@@ -237,8 +242,7 @@ render :: proc(
 	   len(row_heights) > 0 {
 		if scroll := clay.GetScrollContainerData(clay.ID("library-scroll"));
 		   scroll.found && scroll.scrollContainerDimensions.height > 0 {
-			_ = reveal_selected_video()
-			library_focus_pending = false
+			_ = consume_library_focus()
 		}
 	}
 	controls_visible := !browsing && player_controls_visible()
@@ -260,10 +264,7 @@ render :: proc(
 			   !player_fade(renderer, "controls", false, scaled(80))) {return false}
 	if browsing {
 		relayout := false
-		if library_focus_pending {
-			library_focus_pending = false
-			relayout |= reveal_selected_video()
-		}
+		if library_focus_pending {relayout |= consume_library_focus()}
 		if card_menu && card_menu_focus_pending {
 			card_menu_focus_pending = false
 			relayout |= reveal_scroll_item(

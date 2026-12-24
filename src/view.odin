@@ -99,6 +99,7 @@ refresh_view :: proc(renderer: ^sdl.Renderer) -> bool {
 		} else {
 			grid_columns = max(1, int((usable_w - scaled(208) + scaled(32)) / scaled(480 + 32)))
 		}
+		stop_row_scroll()
 		library_focus_pending = true
 		view_settle_frames = max(view_settle_frames, 2)
 	}
