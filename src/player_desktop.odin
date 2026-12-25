@@ -5,6 +5,7 @@ import "./model"
 import yt "./youtube"
 import "core:fmt"
 import "core:log"
+import "core:strings"
 import sdl "vendor:sdl3"
 
 POINTER_CARD_HOLD :: false
@@ -17,6 +18,11 @@ desktop_fullscreen_available: bool
 desktop_fullscreen: bool
 player_muted: bool
 player_volume := 100
+desktop_history: Watch_Progress
+
+report_desktop_history :: proc(finished: bool = false) {
+	report_watch_progress(&desktop_history, finished)
+}
 
 start_text_input :: proc(window: ^sdl.Window) -> bool {return(
 		window == nil ||
@@ -27,6 +33,7 @@ update_text_input :: proc() {}
 has_screen_keyboard :: proc() -> bool {return sdl.HasScreenKeyboardSupport()}
 
 player_pause :: proc(value: bool) -> bool {
+	if value {report_desktop_history()}
 	if active_mpv != nil {
 		_ = mpv_set_property_string(active_mpv, "pause", value ? "yes" : "no")
 	}
@@ -41,6 +48,11 @@ player_rate :: proc(value: f64) -> bool {
 	return true
 }
 player_seek :: proc(ms: f64) -> bool {
+	report_desktop_history()
+	if desktop_history.id != "" {
+		desktop_history.start = max(0, ms / 1000.0)
+		desktop_history.position = -1
+	}
 	if active_mpv != nil {
 		mpv_cmd(active_mpv, "seek", fmt.ctprintf("%.3f", ms / 1000.0), "absolute")
 	}
@@ -106,12 +118,24 @@ load_video :: proc(
 	position_ms: f64 = 0,
 	start_paused: bool = false,
 ) {
-	when UI_TEST {_ = log.Level.Info}
+	when UI_TEST {_ = log.Level.Info; _ = strings.clone}
 	when !UI_TEST {
 		if stream.url != "" {
 			resolving = false
 			video_id :=
 				selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
+			delete(desktop_history.id)
+			desktop_history = {}
+			if signed_in && video_id != "" {
+				desktop_history = {
+					id                = strings.clone(video_id),
+					account           = account_revision,
+					playback          = playback,
+					start             = max(0, position_ms / 1000),
+					position          = -1,
+					reported_position = -1,
+				}
+			}
 			cur_stream := stream
 			cur_pos := position_ms
 			cur_paused := start_paused
@@ -178,16 +202,11 @@ load_video :: proc(
 				return
 			}
 			if signed_in && video_id != "" && err_msg == "" && !stream_rejected && final_ms >= 0 {
-				update_catalog_watch_progress(video_id, final_ms, dur_ms, finished)
-				_ = queue_watch_history(
-					video_id,
-					position_ms / 1000,
-					final_ms / 1000,
-					account_revision,
-					playback,
-					finished,
-				)
+				desktop_history.position = final_ms / 1000
+				report_desktop_history(finished)
 			}
+			delete(desktop_history.id)
+			desktop_history = {}
 			stale: sdl.Event
 			for sdl.PollEvent(&stale) {}
 			if !browsing {stop_playback()}
@@ -233,6 +252,9 @@ switch_player_quality :: proc(stream: yt.Stream, _: ^sdl.Renderer) {
 }
 
 stop_playback :: proc(from_recovery := false) {
+	report_desktop_history()
+	delete(desktop_history.id)
+	desktop_history = {}
 	stop_touch()
 	if !from_recovery {clear_player_qualities()}
 	browsing = true

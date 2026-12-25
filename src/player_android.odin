@@ -64,8 +64,6 @@ android_active: bool
 @(private = "file")
 android_position_s: f64
 @(private = "file")
-android_progress_at: u64
-@(private = "file")
 android_recoveries: int
 @(private = "file")
 android_recovery_at: u64
@@ -304,7 +302,6 @@ load_video :: proc(
 		seek_target_ms = -1,
 	}
 	android_position_s = start_ms / 1000
-	android_progress_at = sdl.GetTicks()
 	delete(android_history.id)
 	video_id := selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
 	android_history = {
@@ -506,11 +503,7 @@ poll_player :: proc() {
 		dirty = true
 	}
 
-	now := sdl.GetTicks()
-	if loaded && !paused && now - android_progress_at >= 30_000 {
-		android_progress_at = now
-		report_android_history(false)
-	}
+	if loaded && !paused {advance_watch_progress(&android_history, android_position_s)}
 }
 
 start_text_input :: proc(window: ^sdl.Window) -> bool {

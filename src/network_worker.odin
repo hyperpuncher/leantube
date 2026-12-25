@@ -201,7 +201,9 @@ network_main :: proc(_: ^thread.Thread) {
 		     .Watch_History:
 			if request.kind == .Watch_History &&
 			   (request.account != session_account || session_auth.access_token == "") {continue}
-			if session_auth.access_token != "" && sdl.GetTicks() >= refresh_at {
+			if !network_stopping() &&
+			   session_auth.access_token != "" &&
+			   sdl.GetTicks() >= refresh_at {
 				_, keep_running := refresh_session(
 					&session_auth,
 					session_account,

@@ -73,6 +73,8 @@ skip_sponsor_at :: proc(from: f64, minimum_ms: f64 = 0) {
 	}
 }
 
+WATCH_PROGRESS_INTERVAL_S :: 30
+
 Watch_Progress :: struct {
 	id:                                 string,
 	account, playback:                  u32,
@@ -96,7 +98,16 @@ report_watch_progress :: proc(h: ^Watch_Progress, finished: bool = false) {
 	   h.position < 0 ||
 	   (h.position == h.reported_position && !finished) {return}
 	update_catalog_watch_progress(h.id, h.position * 1000, duration_ms, finished)
-	if queue_watch_history(h.id, h.start, h.position, h.account, h.playback, finished) {
+	start := min(h.start, h.position)
+	if queue_watch_history(h.id, start, h.position, h.account, h.playback, finished) {
 		h.reported_position, h.start = h.position, h.position
+	}
+}
+
+advance_watch_progress :: proc(h: ^Watch_Progress, position_s: f64) {
+	if h.id == "" || position_s < 0 {return}
+	h.position = position_s
+	if h.reported_position < 0 || position_s - h.reported_position >= WATCH_PROGRESS_INTERVAL_S {
+		report_watch_progress(h)
 	}
 }

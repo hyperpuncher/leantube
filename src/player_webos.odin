@@ -498,8 +498,7 @@ poll_player :: proc() {
 			if advanced {
 				player_progress_at = now
 				if !paused && !player_buffering {
-					player_history.position = next
-					if player_history.reported_position < 0 {report_player_history()}
+					advance_watch_progress(&player_history, next)
 				}
 			}
 			player_clock = next

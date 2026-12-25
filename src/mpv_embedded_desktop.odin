@@ -70,6 +70,7 @@ mpv_handle_event :: proc(
 			if pos_s < 0 {return}
 			s.final_ms = pos_s * 1000.0
 			timeline.position_ms = s.final_ms
+			if !paused && loaded {advance_watch_progress(&desktop_history, pos_s)}
 			if sync_subtitles_dirty(s.final_ms) {s.osd_dirty = true}
 			if !seek_pending.active && timeline.seek_target_ms < 0 {
 				if s.cache_end_ms > 0 &&
@@ -296,7 +297,7 @@ play_mpv_embedded :: proc(
 	last_sec: i64 = -1
 	dirty = true
 
-	for running {
+	for desktop_running() {
 		defer free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 		hidden := window_hidden(window)

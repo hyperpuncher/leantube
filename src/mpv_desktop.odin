@@ -701,7 +701,7 @@ play_mpv_stream :: proc(
 	next_avatar_sync_at: u64
 	hide_player_controls()
 
-	for {
+	for desktop_running() {
 		defer free_all(context.temp_allocator)
 		now := sdl.GetTicks()
 		keys: [16]Evdev_Key
@@ -842,4 +842,6 @@ play_mpv_stream :: proc(
 			}
 		}
 	}
+	mpv_stop(mpv)
+	return state.final_ms, false, "", sync.atomic_load(&sources.forbidden)
 }
