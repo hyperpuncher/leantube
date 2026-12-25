@@ -9,7 +9,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:sync"
-import "core:sys/posix"
+import "core:terminal"
 import sdl "vendor:sdl3"
 
 foreign import libc "system:c"
@@ -23,7 +23,10 @@ APP_VERSION :: #config(APP_VERSION, "dev")
 APP_TEMP_PREFIX :: "/tmp/leantube"
 registered: bool
 interrupted: i32
-stop_signal :: proc "c" (_: posix.Signal) {sync.atomic_store(&interrupted, 1)}
+stop_signal :: proc "contextless" (_: rawptr) -> bool {
+	sync.atomic_store(&interrupted, 1)
+	return true
+}
 
 register_application :: proc() -> bool {
 	error: LS_Error
@@ -86,11 +89,8 @@ main :: proc() {
 			json.destroy_value(value)
 		}
 	}
-	action := posix.sigaction_t {
-		sa_handler = stop_signal,
-	}
-	if posix.sigaction(.SIGTERM, &action, nil) != .OK ||
-	   posix.sigaction(.SIGINT, &action, nil) != .OK {return}
+	if !terminal.set_termination_handler(stop_signal, nil) {return}
+	defer terminal.set_termination_handler(nil, nil)
 	if !start_bus(APP_ID) {os.exit(1)}
 	window: ^sdl.Window
 	renderer: ^sdl.Renderer

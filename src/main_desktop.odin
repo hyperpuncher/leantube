@@ -5,11 +5,14 @@ import "./model"
 import "core:os"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
+import "core:terminal"
 import sdl "vendor:sdl3"
 
 desktop_interrupted: i32
-desktop_stop_signal :: proc "c" (_: posix.Signal) {sync.atomic_store(&desktop_interrupted, 1)}
+desktop_stop_signal :: proc "contextless" (_: rawptr) -> bool {
+	sync.atomic_store(&desktop_interrupted, 1)
+	return true
+}
 desktop_running :: proc() -> bool {return running && sync.atomic_load(&desktop_interrupted) == 0}
 
 main :: proc() {
@@ -49,11 +52,10 @@ main :: proc() {
 		sdl.Quit()
 	}
 	when !UI_TEST && !UI_SHOWCASE {
-		sig := posix.sigaction_t {
-			sa_handler = desktop_stop_signal,
-		}
-		_ = posix.sigaction(.SIGTERM, &sig, nil)
-		_ = posix.sigaction(.SIGINT, &sig, nil)
+		_ = terminal.set_termination_handler(desktop_stop_signal, nil)
+		defer terminal.set_termination_handler(nil, nil)
+	} else {
+		_ :: terminal
 	}
 	when !UI_TEST {
 		driver: cstring = UI_SHOWCASE ? "offscreen" : "wayland"

@@ -10,7 +10,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
+import "core:terminal"
 import "core:time"
 import curl "vendor:curl"
 import sdl "vendor:sdl3"
@@ -34,11 +34,8 @@ decoder_entry :: proc(args: []string) -> (result: int) {
 	stage = 3
 	if curl.global_init(c.long(curl.GLOBAL_DEFAULT)) != .E_OK {return 3}
 	defer curl.global_cleanup()
-	action := posix.sigaction_t {
-		sa_handler = stop_signal,
-	}
-	if posix.sigaction(.SIGTERM, &action, nil) != .OK ||
-	   posix.sigaction(.SIGINT, &action, nil) != .OK {return 3}
+	if !terminal.set_termination_handler(stop_signal, nil) {return 3}
+	defer terminal.set_termination_handler(nil, nil)
 	_ = sdl.SetHint(sdl.HINT_VIDEO_DRIVER, "wayland")
 	_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 	path, path_error := os.get_executable_path(context.allocator)
