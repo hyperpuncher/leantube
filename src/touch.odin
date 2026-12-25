@@ -290,12 +290,12 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 		dirty = true
 		return
 	}
-	if touch.long_pressed || (touch.tap_suppressed && touch.scroll_id == {}) {return}
+	if touch.long_pressed || (touch.tap_suppressed && touch.scroll_id.id == 0) {return}
 	if !touch.dragging {
 		dx, dy := point[0] - touch.start_pos[0], point[1] - touch.start_pos[1]
 		if dx * dx + dy * dy > touch.slop_sq {
 			touch.hold_armed = false
-			if touch.scroll_id != {} {
+			if touch.scroll_id.id != 0 {
 				touch.dragging = true
 				clay.SetPointerState({-1, -1}, false)
 				touch.last_pos = point
@@ -416,7 +416,7 @@ poll_touch_hold :: proc(now: u64) {
 
 apply_touch_inertia :: proc(now_ns: u64) {
 	if !touch.inertia_active {return}
-	if touch.inertia_scroll_id != touch_active_scroll_id() {
+	if touch.inertia_scroll_id.id != touch_active_scroll_id().id {
 		touch.inertia_active = false
 		return
 	}

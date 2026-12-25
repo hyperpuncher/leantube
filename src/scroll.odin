@@ -35,7 +35,7 @@ rounded_scroll_offset :: proc() -> clay.Vector2 {
 }
 
 scroll_bounds :: proc(id: clay.ElementId) -> (pos: ^f32, limit: f32, ok: bool) {
-	if id == {} {return}
+	if id.id == 0 {return}
 	scroll := clay.GetScrollContainerData(id)
 	if !scroll.found || scroll.scrollPosition == nil {return}
 	limit = max(f32(0), scroll.contentDimensions.height - scroll.scrollContainerDimensions.height)
