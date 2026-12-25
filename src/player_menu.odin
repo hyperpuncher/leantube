@@ -367,7 +367,7 @@ player_menu_row_info :: proc(menu: Player_Menu, i: int) -> (text, badge: string)
 	switch menu {
 	case .None, .Fullscreen:
 	case .Speed:
-		return PLAYER_SPEED_LABELS[i], PLAYER_SPEEDS[i] == 1 ? "Normal" : ""
+		return PLAYER_SPEED_LABELS[i], ""
 	case .Audio:
 		tr := player_audio_tracks[i]
 		b := tr.is_original ? "Original" : tr.is_descriptive ? "Descriptive" : ""
