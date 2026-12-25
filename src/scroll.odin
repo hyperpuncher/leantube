@@ -5,7 +5,7 @@ import "core:math"
 import sdl "vendor:sdl3"
 
 AUTOSCROLL_DEADZONE :: 12
-AUTOSCROLL_MAX_SPEED :: 4500
+AUTOSCROLL_MAX_SPEED :: 9000
 ROW_SCROLL_MS :: u64(160)
 
 row_scroll_anim: Anim_Float
@@ -116,7 +116,7 @@ apply_autoscroll :: proc(now: u64) {
 	deadzone := scaled(AUTOSCROLL_DEADZONE)
 	if abs(dy) <= deadzone {return}
 	excess := (abs(dy) - deadzone) / max(ui_scale, 0.25)
-	speed := min(scaled(excess * 4.5 + excess * excess * 0.018), scaled(AUTOSCROLL_MAX_SPEED))
+	speed := min(scaled(excess * 8.0 + excess * excess * 0.04), scaled(AUTOSCROLL_MAX_SPEED))
 	delta := (dy > 0 ? -speed : speed) * dt
 	pos^ = clamp(pos^ + delta, -limit, 0)
 }
