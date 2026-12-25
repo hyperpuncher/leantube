@@ -156,6 +156,7 @@ jobs:
     aur-check:
         uses: hyperpuncher/actions/.github/workflows/aur-check.yml@v1
         with:
+            odin_release: dev-2026-12a
             pacman_packages: jq curl hicolor-icon-theme mpv sdl3 sdl3_image sdl3_ttf zlib
 
     webos:
