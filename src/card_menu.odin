@@ -14,6 +14,7 @@ card_press: struct {
 	index:           int,
 }
 card_menu: bool
+card_menu_pending: bool
 card_menu_selected: int
 card_menu_focus_pending: bool
 card_menu_actions: [dynamic]model.Card_Action
@@ -79,6 +80,7 @@ close_card_menu :: proc() {
 	card_action_cover, card_action_done_until = -1, 0
 	card_press.active = false
 	card_menu = false
+	card_menu_pending = false
 	card_menu_waiting = false
 	card_menu_error = ""
 	card_menu_revision += 1
@@ -191,6 +193,17 @@ read_watch_later_membership :: proc(actions: []model.Card_Action) -> model.Watch
 	return .Unknown
 }
 
+@(private = "file")
+finish_pending_card_menu :: proc() {
+	if len(card_menu_actions) == 0 {
+		close_card_menu()
+		show_notice("No actions available")
+	} else if !card_menu_waiting {
+		card_menu = true
+		card_menu_pending = false
+	}
+}
+
 open_card_menu :: proc() {
 	close_channel_sort()
 	close_card_menu()
@@ -198,14 +211,22 @@ open_card_menu :: proc() {
 	for action in catalog.videos[selected].actions {
 		append(&card_menu_actions, model.card_action_clone(action))
 	}
+	deferred := len(card_menu_actions) == 1 && card_menu_actions[0].kind == .Menu
 	card_action_cover = catalog.videos[selected].cover_index
-	card_menu = true
+	card_menu = false
+	card_menu_pending = true
 	card_menu_selected = 0
 	card_menu_focus_pending = true
-	if len(card_menu_actions) == 1 && card_menu_actions[0].kind == .Menu {
+	if deferred {
 		activate_card_action()
-	} else {prepare_watch_later()}
-	if len(card_menu_actions) == 0 {close_card_menu(); show_notice("No actions available")}
+		if !card_menu_waiting {
+			if card_menu_error != "" {show_notice(card_menu_error)}
+			close_card_menu()
+		}
+	} else {
+		prepare_watch_later()
+		finish_pending_card_menu()
+	}
 }
 
 // Use the existing action request and pending state without opening a popup.
@@ -399,7 +420,18 @@ apply_card_result :: proc(result: ^Network_Result) {
 	if (!card_menu && !card_menu_waiting) || result.index != card_menu_revision {return}
 	card_menu_waiting = false
 	if result.error != .None {
-		if card_menu {card_menu_error = "Action failed"} else {
+		if card_menu {
+			card_menu_error = "Action failed"
+		} else if card_menu_pending {
+			if result.kind == .Card_Membership && len(card_menu_actions) > 0 {
+				card_menu = true
+				card_menu_pending = false
+				card_menu_error = "Could not load Watch later"
+			} else {
+				close_card_menu()
+				show_notice("Could not load actions")
+			}
+		} else {
 			close_card_menu()
 			show_notice("Could not update Watch later")
 		}
@@ -407,7 +439,12 @@ apply_card_result :: proc(result: ^Network_Result) {
 		if video := card_action_video(); video != nil {
 			video.watch_later = read_watch_later_membership(result.actions[:])
 			set_watch_later_menu_action(video)
-			if !card_menu {
+			if card_menu_pending {
+				card_menu = true
+				card_menu_pending = false
+				card_menu_focus_pending = true
+				if video.watch_later == .Unknown {card_menu_error = "Could not load Watch later"}
+			} else if !card_menu {
 				if video.watch_later != .Unknown {
 					activate_card_action()
 					if !card_menu_waiting {
@@ -435,7 +472,11 @@ apply_card_result :: proc(result: ^Network_Result) {
 		card_menu_actions = result.actions
 		result.actions = nil
 		card_menu_selected = 0
-		if panel {prepare_watch_later()}
+		if panel {
+			card_menu_focus_pending = true
+			prepare_watch_later()
+			finish_pending_card_menu()
+		}
 	} else {
 		action := card_menu_actions[card_menu_selected]
 		if action.kind == .Edit_Playlist && action.target == "WL" {

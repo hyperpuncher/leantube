@@ -179,6 +179,7 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	// Unknown membership is read once on opening, then retained with the card.
 	catalog.videos[selected].watch_later = .Unknown
 	open_card_menu()
+	assert(!card_menu && card_menu_pending, "menu must stay hidden until membership resolves")
 	membership, requested := chan.try_recv(network_requests)
 	assert(requested && membership.kind == .Card_Membership)
 	defer free_network_request(&membership)
@@ -193,6 +194,7 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	chan.send(network_results, result)
 	poll_network(renderer)
+	assert(card_menu && !card_menu_pending)
 	assert(catalog.videos[selected].watch_later == .Present)
 	assert(card_menu_actions[0].remove && card_menu_actions[0].label == "Remove from Watch later")
 	snapshot(renderer, surface, "card-menu-remove-watch-later")

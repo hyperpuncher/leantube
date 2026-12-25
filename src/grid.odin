@@ -360,7 +360,7 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				},
 				) {
 					glyph: Icon = video.watch_later == .Present ? .Watch_Later_Saved : .Watch_Later
-					if video.cover_index == card_action_cover {
+					if video.cover_index == card_action_cover && !card_menu_pending {
 						if card_menu_waiting {glyph = .Spinner} else if card_action_done_until > sdl.GetTicks() {glyph = .Check}
 					}
 					icon(glyph, 40)
