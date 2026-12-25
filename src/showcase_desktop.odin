@@ -143,6 +143,7 @@ run_showcase :: proc(renderer: ^sdl.Renderer) {
 				channel = strings.clone(v.channel),
 				duration_label = strings.clone(v.duration_label),
 				meta = strings.clone(v.meta),
+				has_views = v.meta != "",
 				watched_percent = v.watched_percent,
 				cover_index = i,
 			},
