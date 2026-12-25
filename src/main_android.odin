@@ -101,7 +101,7 @@ run_android :: proc() {
 	// Request GLES2 and an 8-bit alpha channel up front so CreateRenderer
 	// does not reconfigure the window and the surface composites cleanly
 	// over the hardware Media3/ExoPlayer SurfaceView behind it.
-	_ = sdl.GL_SetAttribute(.CONTEXT_PROFILE_MASK, c.int(sdl.GL_CONTEXT_PROFILE_ES))
+	_ = sdl.GL_SetAttribute(.CONTEXT_PROFILE_MASK, c.int(transmute(u32)sdl.GL_CONTEXT_PROFILE_ES))
 	_ = sdl.GL_SetAttribute(.CONTEXT_MAJOR_VERSION, 2)
 	_ = sdl.GL_SetAttribute(.CONTEXT_MINOR_VERSION, 0)
 	_ = sdl.GL_SetAttribute(.RED_SIZE, 8)
