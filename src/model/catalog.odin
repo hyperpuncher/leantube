@@ -21,6 +21,7 @@ Video :: struct {
 	watched_percent:                      f32,
 	id, title, channel, duration_label:   string,
 	meta:                                 string,
+	has_views:                            bool,
 	published_age_s:                      i64,
 	// Original feed position, kept stable when the display order changes.
 	cover_index:                          int,

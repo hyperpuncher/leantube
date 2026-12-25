@@ -66,10 +66,9 @@ card_height :: proc(metrics: Grid_Metrics, shape: Card_Shape) -> f32 {
 	}
 	height :=
 		metrics.padding * 2 + metrics.cover + metrics.card_gap + f32(shape.lines) * metrics.line
-	if shape.channel_line {
+	if shape.channel_line || shape.meta {
 		height += metrics.text_gap + (shape.channel ? metrics.channel : metrics.meta)
 	}
-	if shape.meta {height += metrics.text_gap + metrics.meta}
 	return height
 }
 

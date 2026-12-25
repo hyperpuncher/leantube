@@ -205,6 +205,7 @@ fill_card_labels :: proc(card: ^model.Video, labels: []string) {
 		}
 	}
 	delete(card.meta)
+	card.has_views = views > 0
 	card.meta = model.video_meta(views, relative)
 }
 

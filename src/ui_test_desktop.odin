@@ -261,6 +261,11 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 			"a card must end at its padding, not with unused space",
 		)
 		assert(
+			last.x + last.width <=
+			card.boundingBox.x + card.boundingBox.width - metrics.padding + 0.5,
+			"footer text must stay inside the card's right padding",
+		)
+		assert(
 			math.abs(card.boundingBox.x - column.boundingBox.x) < 0.1,
 			"grid columns must align",
 		)

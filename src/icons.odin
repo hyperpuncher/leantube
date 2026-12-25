@@ -8,6 +8,7 @@ import img "vendor:sdl3/image"
 
 Icon :: enum {
 	Play,
+	Plays,
 	Pause,
 	Audio_Lines,
 	Captions,
@@ -35,6 +36,7 @@ Icon :: enum {
 }
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
+	.Plays             = #load("../app/icons/play-outline.svg"),
 	.Pause             = #load("../app/icons/pause.svg"),
 	.Audio_Lines       = #load("../app/icons/audio-lines.svg"),
 	.Captions          = #load("../app/icons/captions.svg"),

@@ -18,6 +18,7 @@ COLOR_MUTED :: clay.Color{156, 156, 156, 255}
 // Addressable shared palette colors for Clay userData (shadows and icon tints).
 POPUP_SHADOW := clay.Color{0, 0, 0, 96}
 TINT_DARK := COLOR_BACKGROUND
+TINT_HOVER := COLOR_HOVER
 TINT_MUTED := COLOR_MUTED
 TINT_DISABLED := COLOR_TRACK
 // Use the warm accent only on focus outlines and progress.

@@ -8,6 +8,7 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 library_focus_pending := true
+PLAYS_ICON_SIZE :: f32(16)
 
 // Clay tracks every clipped element, and its container table is small, so the
 // grid must not clip each caption. Labels are fitted to the measured card width
@@ -55,10 +56,21 @@ labels_build :: proc(metrics: Grid_Metrics) {
 			continue
 		}
 		title, title_owned, title_lines := fit_wrapped(fonts[.Small], video.title, c.int(width), 2)
-		channel_width :=
-			width - (model.video_channel_id(video) != "" ? scaled(CARD_AVATAR_SIZE + 16) : 0)
-		channel, channel_owned := fit_text(fonts[.Caption], video.channel, c.int(channel_width))
-		meta, meta_owned := fit_text(fonts[.Caption], video.meta, c.int(width))
+		has_avatar := video.avatar_url != "" || model.video_channel_id(video) != ""
+		has_ch := has_avatar || video.channel != ""
+		plays_w := video.has_views ? scaled(PLAYS_ICON_SIZE) + f32(spacing(5)) : 0
+		meta_limit := (has_ch ? width * 0.55 : width) - plays_w
+		meta, meta_owned := fit_text(fonts[.Caption], video.meta, c.int(max(f32(0), meta_limit)))
+		meta_w: c.int
+		if meta != "" {meta_w, _ = measure_text_width(fonts[.Caption], meta)}
+		channel_width := width
+		if has_avatar {channel_width -= scaled(CARD_AVATAR_SIZE) + f32(spacing(4) * 2 + spacing(8))}
+		if meta != "" {channel_width -= f32(meta_w) + plays_w + f32(spacing(12))}
+		channel, channel_owned := fit_text(
+			fonts[.Caption],
+			video.channel,
+			c.int(max(f32(0), channel_width)),
+		)
 		card_labels[video.cover_index] = {
 			title       = title_owned ? title : strings.clone(title),
 			channel     = channel_owned ? channel : strings.clone(channel),
@@ -106,7 +118,7 @@ Card_Shape :: struct {
 
 card_shape :: proc(video: model.Video) -> Card_Shape {
 	is_channel := model.video_is_channel(video)
-	has_channel := !is_channel && model.video_channel_id(video) != ""
+	has_channel := !is_channel && (video.avatar_url != "" || model.video_channel_id(video) != "")
 	shape := Card_Shape {
 		lines        = 1,
 		channel      = has_channel,
@@ -408,52 +420,81 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				},
 			},
 			) {label(title, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT, wrap = .Newlines, align = text_align)}
-			if shape.channel_line {
-				if clay.UI(clay.ID("card-channel", u32(index)))(
+			if shape.channel_line || shape.meta {
+				footer_h := shape.channel ? metrics.channel : metrics.meta
+				if clay.UI()(
 				{
 					layout = {
 						sizing = {
 							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(
-								shape.channel ? metrics.channel : metrics.meta,
-							),
+							height = clay.SizingFixed(footer_h),
 						},
-						childGap = spacing(8),
-						childAlignment = {x = align_x, y = .Center},
+						childGap = spacing(12),
+						childAlignment = {y = .Center},
 					},
 				},
 				) {
-					if shape.channel && !rtl {
-						avatar_button(
-							clay.ID("card-avatar", u32(index)),
-							card_avatars[video.cover_index],
-							CARD_AVATAR_SIZE,
-							4,
-						)
+					draw_meta :: proc(
+						index: int,
+						footer_h: f32,
+						meta: string,
+						has_views: bool,
+						muted: clay.Color,
+						tint: ^clay.Color,
+					) {
+						if clay.UI(clay.ID("card-meta", u32(index)))(
+						{
+							layout = {
+								sizing = {height = clay.SizingFixed(footer_h)},
+								childGap = spacing(5),
+								childAlignment = {y = .Center},
+							},
+						},
+						) {
+							if has_views {icon(.Plays, PLAYS_ICON_SIZE, tint)}
+							label(meta, .Caption, muted)
+						}
 					}
-					label(channel, .Caption, muted)
-					if shape.channel && rtl {
-						avatar_button(
-							clay.ID("card-avatar", u32(index)),
-							card_avatars[video.cover_index],
-							CARD_AVATAR_SIZE,
-							4,
-						)
+					meta_tint := focused ? &TINT_HOVER : &TINT_MUTED
+					if rtl && shape.meta {
+						draw_meta(index, footer_h, meta, video.has_views, muted, meta_tint)
+					}
+					if shape.channel_line {
+						if clay.UI(clay.ID("card-channel", u32(index)))(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingGrow({}),
+									height = clay.SizingFixed(footer_h),
+								},
+								childGap = spacing(8),
+								childAlignment = {x = align_x, y = .Center},
+							},
+						},
+						) {
+							if shape.channel && !rtl {
+								avatar_button(
+									clay.ID("card-avatar", u32(index)),
+									card_avatars[video.cover_index],
+									CARD_AVATAR_SIZE,
+									4,
+								)
+							}
+							label(channel, .Caption, muted)
+							if shape.channel && rtl {
+								avatar_button(
+									clay.ID("card-avatar", u32(index)),
+									card_avatars[video.cover_index],
+									CARD_AVATAR_SIZE,
+									4,
+								)
+							}
+						}
+					}
+					if !rtl && shape.meta {
+						draw_meta(index, footer_h, meta, video.has_views, muted, meta_tint)
 					}
 				}
-			}
-			if shape.meta {
-				if clay.UI(clay.ID("card-meta", u32(index)))(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(metrics.meta),
-						},
-						childAlignment = {x = align_x},
-					},
-				},
-				) {label(meta, .Caption, muted)}
 			}
 		}
 	}
