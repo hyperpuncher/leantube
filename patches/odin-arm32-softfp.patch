@@ -83,6 +83,6 @@ diff --git a/base/runtime/os_specific_linux.odin b/base/runtime/os_specific_linu
 +	}
 +}
 +
- _exit :: proc "contextless" (code: int) -> ! {
- 	SYS_exit_group ::
- 		231 when ODIN_ARCH == .amd64 else
+ when ODIN_PLATFORM_SUBTARGET == .Android {
+ 	// An Android app's arguments: its package name. zygote writes it over the process's own arguments, but a native
+ 	// bridge passes a library the originals. `/proc/self/cmdline` has the name either way.

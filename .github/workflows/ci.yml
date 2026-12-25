@@ -23,6 +23,9 @@ concurrency:
     group: build-${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+env:
+    ODIN_RELEASE: dev-2026-12a
+
 jobs:
     linux:
         strategy:
@@ -61,7 +64,7 @@ jobs:
             - uses: laytan/setup-odin@v2
               with:
                   token: ${{ github.token }}
-                  release: dev-2026-12
+                  release: ${{ env.ODIN_RELEASE }}
 
             - name: check and test
               run: just check test-unit test-http test-ui test-native check-packaging
@@ -120,7 +123,7 @@ jobs:
             - uses: laytan/setup-odin@v2
               with:
                   token: ${{ github.token }}
-                  release: dev-2026-12
+                  release: ${{ env.ODIN_RELEASE }}
 
             - name: build and package rpm
               run: |
@@ -226,7 +229,7 @@ jobs:
             - uses: laytan/setup-odin@v2
               with:
                   token: ${{ github.token }}
-                  release: dev-2026-12
+                  release: ${{ env.ODIN_RELEASE }}
 
             - name: cache toolchain
               id: toolchain
