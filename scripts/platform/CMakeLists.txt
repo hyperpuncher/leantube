@@ -49,12 +49,6 @@ foreach(tool ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO WEBPMUX EXT
 endforeach()
 add_subdirectory("${SOURCE_ROOT}/SDL_image" SDL_image)
 
-if(ANDROID)
-	add_library(clay STATIC "${PROJECT_ROOT}/src/native/clay.c")
-	target_include_directories(clay PRIVATE "${PROJECT_ROOT}/vendor/clay")
-	set_target_properties(clay PROPERTIES POSITION_INDEPENDENT_CODE ON)
-endif()
-
 add_library(qjs STATIC
 	"${SOURCE_ROOT}/quickjs/quickjs.c"
 	"${SOURCE_ROOT}/quickjs/dtoa.c"

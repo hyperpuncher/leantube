@@ -79,7 +79,6 @@ for abi in $ANDROID_ABIS; do
 	cp -L "$build_dir/SDL_image/libSDL3_image.so" "$out_dir/libSDL3_image.so"
 	"$ANDROID_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
 		"$out_dir/libSDL3.so" "$out_dir/libSDL3_ttf.so" "$out_dir/libSDL3_image.so"
-	cp -L "$build_dir/libclay.a" "$out_dir/libclay.a"
 	cp -L "$build_dir/libqjs.a" "$out_dir/libqjs.a"
 done
 

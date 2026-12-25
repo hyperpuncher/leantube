@@ -64,7 +64,7 @@ build_abi() {
 	esac
 
 	local lib_dir="$ANDROID_PLATFORM_DIR/$abi"
-	if [[ ! -f "$lib_dir/libSDL3.so" || ! -f "$lib_dir/libclay.a" ]]; then
+	if [[ ! -f "$lib_dir/libSDL3.so" || ! -f "$lib_dir/libqjs.a" ]]; then
 		printf 'Android native libraries missing for %s; run just setup-android first\n' "$abi" >&2
 		return 1
 	fi
@@ -82,7 +82,7 @@ build_abi() {
 	local abi_odin_flags=("${odin_flags[@]}")
 	if [[ "$abi" == armeabi-v7a ]]; then
 		# Android armeabi-v7a uses the softfp AAPCS ABI; stock Odin treats float
-		# structs as hard-float HFAs on linux_arm32, breaking Clay/SDL C calls.
+		# structs as hard-float HFAs on linux_arm32, breaking SDL C calls.
 		if [[ ! -x "$WEBOS_ODIN" ]]; then
 			printf 'patched softfp Odin missing at %s; run just setup-toolchain first\n' "$WEBOS_ODIN" >&2
 			return 1
@@ -104,7 +104,7 @@ build_abi() {
 		"${abi_odin_flags[@]}" \
 		-define:APP_ID="$app_id" \
 		-define:APP_VERSION="$app_version" \
-		-extra-linker-flags:"-L$lib_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lclay -lqjs -llog -landroid" \
+		-extra-linker-flags:"-L$lib_dir -lSDL3 -lSDL3_ttf -lSDL3_image -lqjs -llog -landroid" \
 		-out:"$out_abi/libmain.so"
 	if [[ "$mode" == release ]]; then
 		"$ANDROID_NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$out_abi/libmain.so"

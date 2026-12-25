@@ -18,7 +18,7 @@ default:
 
 # Type-check Linux desktop, UI tests, TV entry points, and shared code.
 [group('dev')]
-check: host-clay host-quickjs
+check: host-quickjs
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}}
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true
 	odin check src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true
@@ -39,7 +39,7 @@ test: test-unit test-http test-ui test-native test-player test-reader-http
 
 # Test the app and its imported packages in one process.
 [group('dev')]
-test-unit: host-clay host-quickjs (dir "build")
+test-unit: host-quickjs (dir "build")
 	odin test src -all-packages {{vet_flags}} -vet-packages:{{project_packages}} -out:build/unit-test -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 	odin test vendor/quickjs {{vet_flags}} -out:build/quickjs-test -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
@@ -56,18 +56,6 @@ test-reader-http:
 [private]
 @dir path:
 	mkdir -p {{quote(path)}}
-
-# Build the ARM64 Clay archive when running on an ARM64 Linux host.
-[private]
-[script]
-host-clay:
-	if [[ {{arch()}} == aarch64 ]]; then
-		mkdir -p vendor/clay/linux-arm64
-		if [[ ! -f vendor/clay/linux-arm64/clay.a || vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]]; then
-			cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
-			ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
-		fi
-	fi
 
 # Build the host QuickJS static archive from the pinned toolchain sources.
 [private]
@@ -93,19 +81,19 @@ test-player:
 
 # Test the real UI offscreen at TV sizes, without PNG export.
 [group('dev')]
-test-ui: host-clay (dir "build/ui-test")
+test-ui: (dir "build/ui-test")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -out:build/ui-test/leantube
 	./build/ui-test/leantube 1080p
 
 # Run the same UI tests and save size-prefixed images in build/ui-test.
 [group('dev')]
-screenshots: host-clay (dir "build/ui-test")
+screenshots: (dir "build/ui-test")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_TEST=true -define:UI_SCREENSHOTS=true -out:build/ui-test/leantube
 	pids=(); for size in 720p 1080p 1440p 4k; do ./build/ui-test/leantube "$size" & pids+=($!); done; for pid in "${pids[@]}"; do wait "$pid"; done
 
 # Render showcase screenshots from scripts/showcase.json into .github/screenshots.
 [group('dev')]
-showcase *args: host-clay (dir "build/showcase")
+showcase *args: (dir "build/showcase")
 	odin build src {{vet_flags}} -vet-packages:{{project_packages}} -define:UI_SHOWCASE=true -out:build/showcase/leantube
 	bun scripts/showcase.ts {{args}}
 
@@ -167,19 +155,13 @@ check-packaging:
 test-tv-http:
 	bash scripts/test-tv-http.sh
 
-# Rebuild the vendored x86_64 Linux Clay static archive when clay.h changes.
-[group('build')]
-clay: (dir "build") (dir "vendor/clay/linux")
-	cc -std=c99 -march=x86-64 -mtune=generic -fPIC -O3 -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o build/clay.o
-	ar rcs vendor/clay/linux/clay.a build/clay.o
-
 [group('dev')]
 fmt:
 	odinfmt src -w
 	odinfmt tests -w
 	odinfmt vendor/quickjs -w
 	shfmt -w scripts packaging tests
-	clang-format -i src/native/bridge.c src/native/clay.c src/native/foreign.c tests/native/fixture.c
+	clang-format -i src/native/bridge.c src/native/foreign.c tests/native/fixture.c
 	bun fmt
 
 # Provision the toolchain, then build native libraries. No TV access.
@@ -250,11 +232,6 @@ bench-transport player_json output mode="curl-reuse" mib="64" byte_offset="0":
 [group('bench')]
 bench-transport-host player_json output mode="curl-reuse" mib="64" byte_offset="0": bench-host
 	bun tests/playback/reader.ts --host --transport {{quote(player_json)}} {{quote(output)}} {{quote(mode)}} {{quote(mib)}} {{quote(byte_offset)}}
-
-# Run the headless ABI/layout regression on the TV, without opening an app.
-[group('tv')]
-test-tv-layout:
-	bash scripts/test-tv-layout.sh
 
 # Build the release IPK in build/release/<version>/ without TV access.
 [group('build')]

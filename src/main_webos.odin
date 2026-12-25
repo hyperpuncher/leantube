@@ -1,7 +1,6 @@
 #+build linux:default arm32
 package main
 
-import clay "../vendor/clay"
 import "base:runtime"
 import "core:c"
 import "core:encoding/json"
@@ -149,11 +148,6 @@ main :: proc() {
 	if renderer == nil {fmt.eprintln("renderer failed:", sdl.GetError()); return}
 	// Present on the panel's refresh so a frame is never shown half updated.
 	if !sdl.SetRenderVSync(renderer, 1) {fmt.eprintln("vsync is unavailable:", sdl.GetError())}
-	if !tv_clay_abi(
-		u32(size_of(clay.RenderCommand)),
-		u32(size_of(clay.ElementDeclaration)),
-		u32(size_of(clay.ErrorData)),
-	) {fmt.eprintln("Clay ABI mismatch"); return}
 	clay_memory = open_clay()
 	if !sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND) {return}
 	if !open_tv_cursor() {fmt.eprintln("cursor failed:", sdl.GetError())}

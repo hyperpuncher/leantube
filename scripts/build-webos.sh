@@ -61,12 +61,12 @@ read -r -a cflags <<<"$("$pkg" --cflags luna-service2 glib-2.0 wayland-client)"
 read -r -a libs <<<"$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
 # Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
 objects=()
-for source in src/native/bridge.c src/native/clay.c src/native/webos-shell-protocol.c \
+for source in src/native/bridge.c src/native/webos-shell-protocol.c \
 	src/native/foreign.c "$work/text-protocol.c" "$work/webos-foreign-protocol.c"; do
 	name=${source##*/}
 	object="$work/${name%.c}.o"
 	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" \
-		-Isrc/native -I"$work" -Ivendor/clay -o "$object"
+		-Isrc/native -I"$work" -o "$object"
 	objects+=("$object")
 done
 prefix="$WEBOS_PLATFORM/reader-ffmpeg"

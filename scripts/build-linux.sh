@@ -33,11 +33,6 @@ if [ "$arch" = "amd64" ] && [ "$host_arch" = "x86_64" ]; then
 fi
 
 if [ "$arch" = "arm64" ] && [ -z "${SYSROOT:-}" ] && [ -z "${ARM64_SYSROOT:-}" ] && [ "$host_arch" = "aarch64" ]; then
-	mkdir -p vendor/clay/linux-arm64
-	if [ ! -f vendor/clay/linux-arm64/clay.a ] || [ vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]; then
-		cc -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
-		ar rcs vendor/clay/linux-arm64/clay.a vendor/clay/linux-arm64/clay.o
-	fi
 	bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 cc
 	odin build src -out:"$out" "${odin_flags[@]}" "${native_link_flags[@]}"
 	exit 0
@@ -54,14 +49,7 @@ if [ ! -d "$SYSROOT/usr/lib" ]; then
 	exit 1
 fi
 
-mkdir -p vendor/clay/linux-arm64
 cc_flags=(--target=aarch64-unknown-linux-gnu "--sysroot=$SYSROOT" -isystem "$SYSROOT/usr/include")
-
-clay_a="vendor/clay/linux-arm64/clay.a"
-if [ ! -f "$clay_a" ] || [ vendor/clay/clay.h -nt "$clay_a" ]; then
-	clang "${cc_flags[@]}" -fPIC -O3 -x c -DCLAY_IMPLEMENTATION -c vendor/clay/clay.h -o vendor/clay/linux-arm64/clay.o
-	ar rcs "$clay_a" vendor/clay/linux-arm64/clay.o
-fi
 
 qjs_a="vendor/quickjs/linux-arm64/libqjs.a"
 bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 clang "${cc_flags[@]}"
@@ -69,7 +57,6 @@ bash scripts/build-quickjs.sh vendor/quickjs/linux-arm64 clang "${cc_flags[@]}"
 odin build src -target:linux_arm64 -use-single-module -build-mode:obj -out:"${out}.o" "${odin_flags[@]}"
 clang "${cc_flags[@]}" -fuse-ld=lld "${cross_link_flags[@]}" \
 	"${out}.o" \
-	"$clay_a" \
 	"$qjs_a" \
 	-L"$SYSROOT/opt/ffmpeg-amlogic/lib" -L"$SYSROOT/usr/lib" \
 	-Wl,-rpath,/opt/ffmpeg-amlogic/lib \

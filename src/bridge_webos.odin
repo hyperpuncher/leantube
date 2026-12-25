@@ -3,11 +3,10 @@ package main
 
 import "core:c"
 
-// The generated Wayland helpers, the Clay ABI check, and the exported-window
-// calls all live in the app-private tv_bridge library.
+// The generated Wayland helpers and the exported-window calls live in the
+// app-private tv_bridge library.
 foreign import bridge "system:tv_bridge"
 foreign bridge {
-	tv_clay_abi :: proc(command_size, config_size, error_size: u32) -> bool ---
 	lt_export_window :: proc(display, surface: rawptr) -> bool ---
 	lt_window_id :: proc() -> cstring ---
 	lt_set_window :: proc(source_width, source_height, destination_width, destination_height: c.int) -> bool ---
