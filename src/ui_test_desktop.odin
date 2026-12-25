@@ -541,27 +541,14 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 				nil,
 			),
 		)
-		if id == "player-channel" {
-			alpha := COLOR_BADGE[3] / 255
-			expected := COLOR_TRACK[0] * alpha + f32(background[i]) * (1 - alpha)
-			assert(
-				math.abs(f32(red) - expected) <= 2,
-				"player channel hover must blend with the picture behind it",
-			)
-		} else {
-			// Idle pills use translucent black STEPPER_FILL; hover deepens to STEPPER_HOVER.
-			when WHITE_PREVIEW {
-				assert(
-					red < background[i],
-					"hovered control pill must darken cleanly on white preview",
-				)
-			} else {
-				assert(
-					red <= background[i],
-					"hovered control pill must not brighten black background",
-				)
-			}
-		}
+		hover :=
+			id == "player-channel" ? clay.Color{COLOR_TRACK[0], COLOR_TRACK[1], COLOR_TRACK[2], COLOR_BADGE[3]} : STEPPER_HOVER
+		alpha := hover[3] / 255
+		expected := hover[0] * alpha + f32(background[i]) * (1 - alpha)
+		assert(
+			math.abs(f32(red) - expected) <= 2,
+			"hovered player control must blend with the picture behind it",
+		)
 	}
 	clay.SetPointerState({-1, -1}, false)
 	assert(render(renderer))

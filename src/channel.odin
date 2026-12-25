@@ -6,7 +6,7 @@ import "core:strings"
 import sdl "vendor:sdl3"
 
 CARD_AVATAR_SIZE :: 32
-PLAYER_AVATAR_SIZE :: 48
+PLAYER_AVATAR_SIZE :: 56
 CHANNEL_AVATAR_SIZE :: 96
 
 channel_avatar: ^sdl.Texture

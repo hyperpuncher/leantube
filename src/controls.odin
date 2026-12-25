@@ -19,9 +19,8 @@ player_focus: Player_Focus
 player_control_cursor: Player_Menu = .Speed
 player_controls_dismissed: bool
 
-// Translucent black pills. Focused pills invert to solid white with dark ink.
-STEPPER_FILL :: clay.Color{0, 0, 0, 128}
-STEPPER_HOVER :: clay.Color{0, 0, 0, 188}
+// Unboxed idle controls over the bottom fade; light wash on hover, solid white with dark ink on focus.
+STEPPER_HOVER :: clay.Color{255, 255, 255, 42}
 PLAYER_PILL_HEIGHT :: 54
 
 @(private = "file")
@@ -1152,13 +1151,7 @@ player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu) {
 		(!touch_mode && player_focus == .Controls && player_control_cursor == ctrl) ||
 		player_menu == ctrl
 	hovered := pointer_hovered(id)
-	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : STEPPER_FILL
-	tint: ^clay.Color
-	if focused {
-		tint = &TINT_DARK
-	} else if !hovered {
-		tint = &TINT_MUTED
-	}
+	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : clay.Color{}
 	h := player_pill_height()
 	if clay.UI(id)(
 	{
@@ -1169,7 +1162,7 @@ player_icon_pill :: proc(id: clay.ElementId, glyph: Icon, ctrl: Player_Menu) {
 		backgroundColor = bg,
 		cornerRadius = clay.CornerRadiusAll(h / 2),
 	},
-	) {icon(glyph, glyph == .Captions ? 34 : 30, tint)}
+	) {icon(glyph, glyph == .Captions ? 34 : 30, focused ? &TINT_DARK : nil)}
 }
 
 @(private = "file")
@@ -1179,8 +1172,7 @@ player_text_pill :: proc(id: clay.ElementId, text: string, ctrl: Player_Menu, se
 		((!touch_mode && player_focus == .Controls && player_control_cursor == ctrl) ||
 				player_menu == ctrl)
 	hovered := selectable && pointer_hovered(id)
-	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : selectable ? STEPPER_FILL : clay.Color{}
-	fg := focused ? COLOR_BACKGROUND : hovered ? COLOR_TEXT : COLOR_MUTED
+	bg := focused ? COLOR_TEXT : hovered ? STEPPER_HOVER : clay.Color{}
 	h := player_pill_height()
 	if clay.UI(id)(
 	{
@@ -1196,7 +1188,7 @@ player_text_pill :: proc(id: clay.ElementId, text: string, ctrl: Player_Menu, se
 		cornerRadius = clay.CornerRadiusAll(h / 2),
 	},
 	) {
-		if text != "" {digits_label(text, fg)}
+		if text != "" {digits_label(text, focused ? COLOR_BACKGROUND : COLOR_TEXT)}
 	}
 }
 
@@ -1211,7 +1203,7 @@ player_toggle_button :: proc() {
 			padding = {left = paused ? spacing(3) : 0},
 			childAlignment = {x = .Center, y = .Center},
 		},
-		backgroundColor = toggle_hovered ? STEPPER_HOVER : STEPPER_FILL,
+		backgroundColor = toggle_hovered ? STEPPER_HOVER : clay.Color{},
 		cornerRadius = clay.CornerRadiusAll(h / 2),
 	},
 	) {icon(paused ? .Play : .Pause, 28)}
