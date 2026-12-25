@@ -117,11 +117,19 @@ desktop_player_keybinds_seek_step_speed_subtitles_and_volume :: proc(t: ^testing
 	key(sdl.K_M)
 	testing.expect(t, !player_muted)
 
-	// Up/Down adjust volume when controls are hidden
+	// Up/Down reveal player controls instead of changing volume.
 	paused = false
 	hide_player_controls()
 	key(sdl.K_UP)
+	testing.expect_value(t, player_volume, 80)
+	testing.expect(t, player_controls_visible())
+	wheel_ev := sdl.Event {
+		type = .MOUSE_WHEEL,
+	}
+	wheel_ev.wheel.y = 1
+	_ = handle_event(nil, wheel_ev)
 	testing.expect_value(t, player_volume, 85)
-	key(sdl.K_DOWN)
+	wheel_ev.wheel.y = -1
+	_ = handle_event(nil, wheel_ev)
 	testing.expect_value(t, player_volume, 80)
 }

@@ -328,12 +328,8 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 			queue_seek(code == sdl.K_RIGHT ? 10000 : -10000)
 			show_player_controls()
 		case sdl.K_UP, sdl.K_DOWN:
-			if player_volume_supported() {
-				adjust_player_volume_with_notice(code == sdl.K_UP ? 5 : -5)
-			} else {
-				player_focus = .Timeline
-				show_player_controls()
-			}
+			player_focus = .Timeline
+			show_player_controls()
 		}
 		dirty = true
 		return
