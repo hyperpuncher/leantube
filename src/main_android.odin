@@ -90,7 +90,7 @@ run_android :: proc() {
 
 	if storage := sdl.GetAndroidInternalStoragePath(); storage != nil {
 		app_directory = string(storage)
-		auth_directory = app_directory
+		auth.directory = app_directory
 	}
 
 	if !sdl.Init({.VIDEO}) {
@@ -129,7 +129,7 @@ run_android :: proc() {
 
 	clay_memory := open_clay()
 	defer {
-		if search_editing {finish_search_input(window)}
+		if search.editing {finish_search_input(window)}
 		stop_playback()
 		close_login_screen()
 		stop_network()
@@ -191,8 +191,8 @@ run_android :: proc() {
 				sdl.DestroyTexture(player_channel_avatar)
 				player_channel_avatar = nil
 			}
-			if login_qr != nil {sdl.DestroyTexture(login_qr); login_qr = nil}
-			for &tex in account_avatars {
+			if auth.login_qr != nil {sdl.DestroyTexture(auth.login_qr); auth.login_qr = nil}
+			for &tex in auth.avatars {
 				if tex != nil {sdl.DestroyTexture(tex); tex = nil}
 			}
 			if !open_text(renderer) {break}
@@ -210,11 +210,11 @@ run_android :: proc() {
 					code := input_key(event.key.raw, event.key.key)
 					if (code == sdl.K_AC_BACK || code == sdl.K_ESCAPE) &&
 					   browsing &&
-					   !card_menu &&
-					   !settings_open &&
-					   !account_menu &&
-					   !login_screen &&
-					   !search_editing &&
+					   !card_menu.open &&
+					   !settings.open &&
+					   !auth.menu_open &&
+					   !auth.login_screen &&
+					   !search.editing &&
 					   len(browse_history) == 0 &&
 					   !(rail_active == .Playlists &&
 							   browse_id != NAV_ITEMS[.Playlists].browse_id) {

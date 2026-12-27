@@ -109,14 +109,14 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(sdl.ReadSurfacePixel(surface, 0, 0, &red, &green, &blue, nil))
 	assert(red == 0 && green == 0 && blue == 0)
 	rail := clay.GetElementData(clay.ID("navigation")).boundingBox
-	assert(rail.x == 0 && rail.y == 0 && rail.height == view_height)
+	assert(rail.x == 0 && rail.y == 0 && rail.height == view.height)
 	previous_bottom: f32
 	for item in Navigation {
 		box := clay.GetElementData(clay.ID("navigation-item", u32(item))).boundingBox
 		assert(box.width > 0 && box.y >= previous_bottom)
 		previous_bottom = box.y + box.height
 	}
-	assert(previous_bottom <= view_height)
+	assert(previous_bottom <= view.height)
 	key(sdl.K_LEFT)
 	assert(rail_focus && selected == 0)
 	snapshot(renderer, surface, "rail-focused")
@@ -191,7 +191,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	for index in ([2]int{0, 2}) {
 		avatar := clay.GetElementData(clay.ID("card-avatar", u32(index))).boundingBox
 		assert(avatar.width == scaled(40))
-		if avatar.y + avatar.height / 2 >= view_height {continue}
+		if avatar.y + avatar.height / 2 >= view.height {continue}
 		assert(
 			sdl.ReadSurfacePixel(
 				surface,
@@ -243,7 +243,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		card := clay.GetElementData(clay.ID("video", u32(i)))
 		if !card.found {continue}
 		launched += 1
-		column := clay.GetElementData(clay.ID("video", u32(i % grid_columns)))
+		column := clay.GetElementData(clay.ID("video", u32(i % view.grid_columns)))
 		assert(
 			math.abs(card.boundingBox.width - first.width) < 0.1,
 			"grid cards must have equal widths",
@@ -274,7 +274,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		assert(math.abs(cover.height - first_cover.height) < 0.1)
 		assert(math.abs(cover.width - cover.height * (16.0 / 9.0)) < 0.1)
 	}
-	assert(launched >= grid_columns * 2, "a full screen of rows must be laid out")
+	assert(launched >= view.grid_columns * 2, "a full screen of rows must be laid out")
 	assert(!clay.GetElementData(clay.ID("video", u32(len(catalog.videos) - 1))).found)
 	// The chip pads a line box, so the digits themselves must still look centred.
 	chip := clay.GetElementData(clay.ID("duration", 0)).boundingBox
@@ -310,15 +310,15 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	initial_view := clay.GetElementData(clay.ID("library-scroll")).boundingBox
 	assert(
-		math.abs(initial_view.y + initial_view.height - view_height) < 0.1,
+		math.abs(initial_view.y + initial_view.height - view.height) < 0.1,
 		"the library must reach the bottom edge",
 	)
 	assert(render_assets.icon_pixels == i32(scaled(48)))
 	if os.args[1] == "4k" {
-		assert(view_width == 3840 && view_height == 2160)
+		assert(view.width == 3840 && view.height == 2160)
 		assert(text_sizes[.Body] == BASE_TEXT_SIZES[.Body] * 2)
 	}
-	if os.args[1] == "1440p" {assert(grid_columns == 4)}
+	if os.args[1] == "1440p" {assert(view.grid_columns == 4)}
 	// Pagination must start before the final row, without moving the view or
 	// replacing thumbnails when the texture arrays grow.
 	network_requests, _ = chan.create(chan.Chan(Network_Request), 1, context.allocator)
@@ -344,7 +344,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 				after,
 			)
 			grid_m := grid_metrics()
-			row := selected / grid_columns
+			row := selected / view.grid_columns
 			top_pad := row == 0 ? grid_m.leading : grid_m.gap
 			now := clay.GetElementData(clay.ID("video", u32(selected))).boundingBox
 			assert(
@@ -372,7 +372,7 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 			assert(ready && request.kind == .Browse && request.continuation == "next-page")
 			assert(!loading_active(), "background pagination must not animate an unchanged grid")
 			free_network_request(&request)
-			assert(selected / grid_columns < (len(catalog.videos) - 1) / grid_columns)
+			assert(selected / view.grid_columns < (len(catalog.videos) - 1) / view.grid_columns)
 			before := clay.GetScrollContainerData(clay.ID("library-scroll")).scrollPosition^[1]
 			first_cover := len(catalog.videos)
 			result := Network_Result {
@@ -558,8 +558,8 @@ check_layout :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!paused)
 	snapshot(renderer, surface, "player")
 	assert(track == clay.GetElementData(clay.ID("timeline-track")).boundingBox)
-	assert(panel.y + panel.height == view_height)
-	assert(track.width > view_width * 0.4, "the timeline must keep most of the row")
+	assert(panel.y + panel.height == view.height)
+	assert(track.width > view.width * 0.4, "the timeline must keep most of the row")
 	// Seek presses add up and move the knob at once. One seek follows them.
 	start := timeline.position_ms
 	for _ in 0 ..< 3 {key(sdl.K_RIGHT)}

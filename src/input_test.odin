@@ -11,15 +11,15 @@ remote_back_uses_the_same_action_as_standard_back :: proc(t: ^testing.T) {
 	testing.expect_value(t, input_key(412, sdl.K_UNKNOWN), sdl.Keycode(sdl.K_AC_BACK))
 	testing.expect_value(t, input_key(412, sdl.Keycode(0x200003)), sdl.Keycode(sdl.K_AC_BACK))
 	// A held back key must not dismiss successive screens through repeats.
-	saved_menu := account_menu
-	defer {account_menu = saved_menu}
-	account_menu = true
+	saved_menu := auth.menu_open
+	defer {auth.menu_open = saved_menu}
+	auth.menu_open = true
 	event: sdl.Event
 	event.type = .KEY_DOWN
 	event.key.raw = 412
 	event.key.repeat = true
 	handle_event(nil, event)
-	testing.expect(t, account_menu)
+	testing.expect(t, auth.menu_open)
 }
 
 @(test)
@@ -56,7 +56,7 @@ desktop_player_keybinds_seek_step_speed_subtitles_and_volume :: proc(t: ^testing
 	append(&player_chapters, yt.Chapter{title = strings.clone("Intro"), start_ms = 0})
 	append(&player_chapters, yt.Chapter{title = strings.clone("Main"), start_ms = 30000})
 	append(&player_chapters, yt.Chapter{title = strings.clone("Outro"), start_ms = 70000})
-	append(&player_subtitles, yt.Subtitle_Track{label = strings.clone("English")})
+	append(&subtitles.tracks, yt.Subtitle_Track{label = strings.clone("English")})
 
 	// j / k / l
 	key(sdl.K_L)
@@ -109,9 +109,9 @@ desktop_player_keybinds_seek_step_speed_subtitles_and_volume :: proc(t: ^testing
 
 	// c subtitles toggle & m mute
 	key(sdl.K_C)
-	testing.expect_value(t, player_subtitle_index, 0)
+	testing.expect_value(t, subtitles.index, 0)
 	key(sdl.K_C)
-	testing.expect_value(t, player_subtitle_index, -1)
+	testing.expect_value(t, subtitles.index, -1)
 	key(sdl.K_M)
 	testing.expect(t, player_muted)
 	key(sdl.K_M)

@@ -87,9 +87,9 @@ apply_control :: proc(window: ^sdl.Window = nil) {
 	control_started_at = sdl.GetTicks()
 	switch command.action {
 	case .Open:
-		if search_editing {finish_search_input(window)}
+		if search.editing {finish_search_input(window)}
 		close_login_screen()
-		account_menu = false
+		auth.menu_open = false
 		stop_playback()
 		clear_catalog()
 		id := string(command.video_id[:])

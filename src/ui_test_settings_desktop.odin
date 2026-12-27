@@ -32,21 +32,21 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	menu := clay.GetElementData(clay.ID("settings-menu"))
 	assert(menu.found && menu.boundingBox.width > 0 && menu.boundingBox.height > 0)
 	assert(menu.boundingBox.x >= 0 && menu.boundingBox.y >= 0)
-	assert(menu.boundingBox.x + menu.boundingBox.width <= view_width)
-	assert(menu.boundingBox.y + menu.boundingBox.height <= view_height)
+	assert(menu.boundingBox.x + menu.boundingBox.width <= view.width)
+	assert(menu.boundingBox.y + menu.boundingBox.height <= view.height)
 
 	// Cycle default section and default quality via keyboard.
-	assert(settings_selected == 0)
+	assert(settings.selected == 0)
 	key(sdl.K_RIGHT)
 	assert(app_config.default_section != .Subscriptions)
 	key(sdl.K_DOWN)
-	assert(settings_selected == 1)
+	assert(settings.selected == 1)
 	key(sdl.K_RIGHT)
 	assert(app_config.default_quality == .P2160)
 
 	// Move Subscriptions up above Search and hide Search.
 	key(sdl.K_DOWN)
-	assert(settings_selected == 2)
+	assert(settings.selected == 2)
 	key(sdl.K_RETURN)
 	assert(!config_section_visible(.Search))
 	key(sdl.K_DOWN)
@@ -56,7 +56,7 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!clay.GetElementData(clay.ID("navigation-item", u32(Navigation.Search))).found)
 
 	key(sdl.K_AC_BACK)
-	assert(!settings_open)
+	assert(!settings.open)
 }
 
 check_channels_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
@@ -245,9 +245,9 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(player_menu == .Subtitles)
 	key(sdl.K_DOWN)
 	key(sdl.K_RETURN)
-	assert(player_subtitle_index == 0)
+	assert(subtitles.index == 0)
 	append(
-		&subtitle_cues,
+		&subtitles.cues,
 		yt.Subtitle_Cue {
 			start_ms = 0,
 			end_ms = duration_ms + 1000,
@@ -255,11 +255,11 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		},
 	)
 	assert(render(renderer))
-	assert(subtitle_bounds.w > 0 && subtitle_bounds.h > 0, "active subtitle must draw")
-	visible_sub_y := subtitle_bounds.y
+	assert(subtitles.bounds.w > 0 && subtitles.bounds.h > 0, "active subtitle must draw")
+	visible_sub_y := subtitles.bounds.y
 	hide_player_controls()
 	assert(render(renderer))
-	assert(subtitle_bounds.y > visible_sub_y, "subtitle must drop lower when controls hide")
+	assert(subtitles.bounds.y > visible_sub_y, "subtitle must drop lower when controls hide")
 	show_player_controls()
 
 	// Move from timeline to channel via UP, and back down to timeline.
@@ -274,8 +274,8 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	snapshot(renderer, surface, "player-quality")
 	qmenu := clay.GetElementData(clay.ID("player-menu"))
 	assert(qmenu.found && qmenu.boundingBox.x >= 0 && qmenu.boundingBox.y >= 0)
-	assert(qmenu.boundingBox.x + qmenu.boundingBox.width <= view_width)
-	assert(qmenu.boundingBox.y + qmenu.boundingBox.height <= view_height)
+	assert(qmenu.boundingBox.x + qmenu.boundingBox.width <= view.width)
+	assert(qmenu.boundingBox.y + qmenu.boundingBox.height <= view.height)
 
 	// Move down to 720p and apply it.
 	key(sdl.K_DOWN)
@@ -323,11 +323,11 @@ check_quality_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!desktop_fullscreen)
 
 	video_was_paused := paused
-	pointer_down(renderer, view_width / 2, view_height / 2)
-	pointer_up(renderer, view_width / 2, view_height / 2, 1)
+	pointer_down(renderer, view.width / 2, view.height / 2)
+	pointer_up(renderer, view.width / 2, view.height / 2, 1)
 	assert(paused != video_was_paused, "single click on video must toggle play/pause")
-	pointer_down(renderer, view_width / 2, view_height / 2)
-	pointer_up(renderer, view_width / 2, view_height / 2, 2)
+	pointer_down(renderer, view.width / 2, view.height / 2)
+	pointer_up(renderer, view.width / 2, view.height / 2, 2)
 	assert(
 		paused == video_was_paused && desktop_fullscreen,
 		"double click on video must restore play/pause and toggle fullscreen",

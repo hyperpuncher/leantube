@@ -164,10 +164,10 @@ load_video :: proc(
 		started_ms = sdl.GetTicks(),
 	}
 	player_clock = start / 1000
-	if signed_in {
+	if auth.signed_in {
 		player_history = {
 			id                = strings.clone(catalog.videos[selected].id),
-			account           = account_revision,
+			account           = auth.revision,
 			playback          = playback,
 			start             = player_clock,
 			position          = -1,

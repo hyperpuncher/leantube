@@ -20,9 +20,10 @@ next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = fa
 	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
 	if touch.active &&
 	   touch.hold_armed {clamp_deadline(&timeout, now, touch.started_ms + CARD_HOLD_MS)}
-	if card_action_done_until != 0 {clamp_deadline(&timeout, now, card_action_done_until)}
-	if login_screen && !login_waiting && login_next_poll != 0 {
-		clamp_deadline(&timeout, now, login_next_poll)
+	if card_menu.action_done_until !=
+	   0 {clamp_deadline(&timeout, now, card_menu.action_done_until)}
+	if auth.login_screen && !auth.login_waiting && auth.login_next_poll != 0 {
+		clamp_deadline(&timeout, now, auth.login_next_poll)
 	}
 	if seek_pending.active {clamp_deadline(&timeout, now, seek_pending.at + SEEK_SETTLE_MS)}
 	if !browsing &&
@@ -61,7 +62,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 	     .WINDOW_SAFE_AREA_CHANGED,
 	     .DISPLAY_ORIENTATION:
 		stop_touch()
-		view_settle_frames = max(view_settle_frames, 2)
+		view.settle_frames = max(view.settle_frames, 2)
 		dirty = true
 	case .WINDOW_FOCUS_LOST:
 		card_press.active = false
@@ -143,7 +144,7 @@ handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) 
 			card_press.active = false
 			clear_pointer_press()
 			if browsing {
-				if card_menu {close_card_menu()}
+				if card_menu.open {close_card_menu()}
 				controls_pointer(renderer, event.button.x, event.button.y, false, false, true)
 			}
 		case sdl.BUTTON_X1:

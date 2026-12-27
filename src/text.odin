@@ -324,11 +324,11 @@ open_text :: proc(renderer: ^sdl.Renderer) -> bool {
 
 style_font_size :: proc(style: Text_Style) -> u16 {
 	// Scale subtitles from 16:9 video height so PC, ODROID, TV, and portrait phones keep proportion.
-	if style == .Subtitle && view_height > 0 {
+	if style == .Subtitle && view.height > 0 {
 		size := f32(BASE_TEXT_SIZES[.Subtitle]) * (video_viewport_height() / 1080)
 		return u16(max(1, math.round(max(size, scaled(22)))))
 	}
-	return u16(max(1, math.round(f32(BASE_TEXT_SIZES[style]) * ui_scale)))
+	return u16(max(1, math.round(f32(BASE_TEXT_SIZES[style]) * view.scale)))
 }
 
 resize_text_style :: proc(style: Text_Style) -> bool {

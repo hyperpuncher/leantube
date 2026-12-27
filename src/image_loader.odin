@@ -45,7 +45,7 @@ start_image_loader :: proc() -> bool {
 	if cache_directory != "" {
 		image_loader.directory = strings.clone(cache_directory)
 	} else {
-		directory := auth_directory != "" ? auth_directory : app_directory
+		directory := auth.directory != "" ? auth.directory : app_directory
 		image_loader.directory = fmt.aprintf("%s/.cache/images", directory)
 	}
 	image_loader.cache = {

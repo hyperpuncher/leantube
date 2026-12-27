@@ -46,7 +46,7 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		button := clay.GetElementData(clay.ID("channel-option", u32(i)))
 		assert(button.found && button.boundingBox.width > 0)
 		assert(
-			button.boundingBox.x + button.boundingBox.width <= view_width,
+			button.boundingBox.x + button.boundingBox.width <= view.width,
 			"channel tabs must fit the display",
 		)
 	}
@@ -54,7 +54,7 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(
 		sort_btn.found &&
 		sort_btn.boundingBox.width > 0 &&
-		sort_btn.boundingBox.x + sort_btn.boundingBox.width <= view_width,
+		sort_btn.boundingBox.x + sort_btn.boundingBox.width <= view.width,
 		"channel sort pill must fit the display",
 	)
 	key(sdl.K_UP)
@@ -83,7 +83,7 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	key(sdl.K_RETURN)
 	assert(channel_sort_open && render(renderer))
 	pop := clay.GetElementData(clay.ID("channel-sort-menu"))
-	assert(pop.found && pop.boundingBox.x + pop.boundingBox.width <= view_width)
+	assert(pop.found && pop.boundingBox.x + pop.boundingBox.width <= view.width)
 	key(sdl.K_DOWN)
 	assert(channel_sort_cursor == 1)
 	key(sdl.K_AC_BACK)
@@ -100,16 +100,16 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	clay.SetPointerState({-1, -1}, false)
 
 	// Subscribe button renders in the channel header when signed in and subscription state is known.
-	saved_signed := signed_in
-	defer {signed_in = saved_signed}
-	signed_in = true
+	saved_signed := auth.signed_in
+	defer {auth.signed_in = saved_signed}
+	auth.signed_in = true
 	catalog.channel.subscribed = .Unsubscribed
 	assert(render(renderer))
 	sub_btn := clay.GetElementData(clay.ID("channel-subscribe"))
 	assert(
 		sub_btn.found &&
 		sub_btn.boundingBox.width > 0 &&
-		sub_btn.boundingBox.x + sub_btn.boundingBox.width <= view_width,
+		sub_btn.boundingBox.x + sub_btn.boundingBox.width <= view.width,
 		"channel subscribe button must fit the display",
 	)
 }

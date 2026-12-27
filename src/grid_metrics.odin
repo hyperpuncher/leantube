@@ -27,21 +27,21 @@ grid_metrics :: proc() -> Grid_Metrics {
 	mobile_land := mobile_landscape()
 	has_channel := catalog.channel.title != ""
 	left, right := grid_content_margins()
-	rail := portrait ? u16(0) : (mobile_device ? RAIL_WIDTH_MOBILE : RAIL_WIDTH_DESKTOP)
+	rail := portrait ? u16(0) : (view.mobile ? RAIL_WIDTH_MOBILE : RAIL_WIDTH_DESKTOP)
 	gap := f32(spacing(16))
 	padding := f32(spacing(portrait ? 8 : (mobile_land ? 10 : 12)))
 	content := safe_width() - scaled(f32(rail + left + right))
-	card_width := max(0, (content - gap * f32(grid_columns - 1)) / f32(grid_columns))
+	card_width := max(0, (content - gap * f32(view.grid_columns - 1)) / f32(view.grid_columns))
 	leading: f32
 	if has_channel {
-		// Channel header already owns safe_top and sits flush above the scroll viewport.
+		// Channel header already owns view.safe_top and sits flush above the scroll viewport.
 		leading = f32(spacing(portrait ? 16 : (mobile_land ? 16 : 20)))
 	} else if portrait {
 		leading = f32(spacing(4))
 	} else {
-		leading = f32(spacing(mobile_land ? 16 : 32)) + safe_top
+		leading = f32(spacing(mobile_land ? 16 : 32)) + view.safe_top
 	}
-	trailing := gap + (portrait ? 0 : safe_bottom)
+	trailing := gap + (portrait ? 0 : view.safe_bottom)
 	return {
 		card_width = card_width,
 		text_width = card_width - padding * 2,

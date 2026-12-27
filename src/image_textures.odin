@@ -109,7 +109,7 @@ preserve_catalog_images :: proc() {
 	first, last := visible_rows()
 	shown_first, shown_last := len(catalog.videos), 0
 	defer if shown_first < shown_last {set_visible_images(shown_first, shown_last)}
-	for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
+	for i in first * view.grid_columns ..< min(last * view.grid_columns, len(catalog.videos)) {
 		video := catalog.videos[i]
 		card := clay.GetElementData(clay.ID("video", u32(i)))
 		box := card.boundingBox

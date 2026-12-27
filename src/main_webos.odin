@@ -95,7 +95,7 @@ main :: proc() {
 	renderer: ^sdl.Renderer
 	clay_memory: []u8
 	defer {
-		if search_editing {finish_search_input(window)}
+		if search.editing {finish_search_input(window)}
 		stop_playback()
 		write_control_state(true)
 		close_login_screen()

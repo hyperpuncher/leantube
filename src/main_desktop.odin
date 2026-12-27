@@ -27,19 +27,21 @@ main :: proc() {
 		app_directory = "app"
 	}
 	when UI_TEST || UI_SHOWCASE {
-		auth_directory = "build/ui-test"
+		auth.directory = "build/ui-test"
 	} else {
 		if base, err := os.user_config_dir(context.temp_allocator); err == nil && base != "" {
-			auth_directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
+			auth.directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
 		}
-		if auth_directory == "" {auth_directory = app_directory}
+		if auth.directory == "" {auth.directory = app_directory}
 		if base, err := os.user_cache_dir(context.temp_allocator); err == nil && base != "" {
 			cache_directory = strings.concatenate(
 				{strings.trim_right(base, "/"), "/leantube/images"},
 			)
 		}
 		if base, err := os.user_state_dir(context.temp_allocator); err == nil && base != "" {
-			state_directory = strings.concatenate({strings.trim_right(base, "/"), "/leantube"})
+			search.state_directory = strings.concatenate(
+				{strings.trim_right(base, "/"), "/leantube"},
+			)
 		}
 	}
 	window: ^sdl.Window
@@ -95,7 +97,7 @@ main :: proc() {
 		width, height: i32 = 1920, 1080
 		if os.args[1] == "720p" {width, height = 1280, 720}
 		if os.args[1] == "1440p" {width, height = 2560, 1440}
-		if os.args[1] == "4k" {width, height, ui_scale = 3840, 2160, 2}
+		if os.args[1] == "4k" {width, height, view.scale = 3840, 2160, 2}
 		surface = sdl.CreateSurface(width, height, .RGBA32)
 		assert(surface != nil)
 		renderer = sdl.CreateSoftwareRenderer(surface)
@@ -144,7 +146,7 @@ toggle_window_fullscreen :: proc(window: ^sdl.Window, ev: sdl.KeyboardEvent) -> 
 	if window == nil || ev.repeat {return false}
 	if ev.mod & (sdl.KMOD_CTRL | sdl.KMOD_ALT | sdl.KMOD_GUI) != {} {return false}
 	code := input_key(ev.raw, ev.key)
-	if code != sdl.K_F11 && (code != sdl.K_F || search_editing) {return false}
+	if code != sdl.K_F11 && (code != sdl.K_F || search.editing) {return false}
 	return player_toggle_fullscreen(window)
 }
 

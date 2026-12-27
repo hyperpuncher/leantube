@@ -306,7 +306,7 @@ load_video :: proc(
 	video_id := selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
 	android_history = {
 		id                = strings.clone(video_id),
-		account           = account_revision,
+		account           = auth.revision,
 		playback          = playback,
 		start             = start_ms / 1000,
 		position          = start_ms / 1000,

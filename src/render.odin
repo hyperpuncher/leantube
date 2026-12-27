@@ -75,8 +75,8 @@ label :: proc(
 }
 
 loading_active :: proc() -> bool {
-	if login_screen {return login_waiting || login_next_poll > 0}
-	return browsing ? (search_loading && len(catalog.videos) == 0) || card_menu_waiting : !loaded
+	if auth.login_screen {return auth.login_waiting || auth.login_next_poll > 0}
+	return browsing ? (search_loading && len(catalog.videos) == 0) || card_menu.waiting : !loaded
 }
 
 // Preview screenshots can use white, so a fade has no dark video behind it.
@@ -195,9 +195,9 @@ render :: proc(
 	clear_background: bool = true,
 ) -> bool {
 	if !refresh_view(renderer) {return false}
-	if view_settle_frames > 0 {view_settle_frames -= 1}
-	if login_screen {
-		if login_code != "" {_ = ensure_login_qr(renderer)}
+	if view.settle_frames > 0 {view.settle_frames -= 1}
+	if auth.login_screen {
+		if auth.login_code != "" {_ = ensure_login_qr(renderer)}
 		if !set_color(renderer, COLOR_BACKGROUND) || !sdl.RenderClear(renderer) {return false}
 		clay.BeginLayout()
 		login_layout()
@@ -236,8 +236,8 @@ render :: proc(
 	if browsing &&
 	   library_focus_pending &&
 	   row_revision == catalog_revision &&
-	   row_columns == grid_columns &&
-	   row_scale == ui_scale &&
+	   row_columns == view.grid_columns &&
+	   row_scale == view.scale &&
 	   row_width == grid_metrics().card_width &&
 	   len(row_heights) > 0 {
 		if scroll := clay.GetScrollContainerData(clay.ID("library-scroll"));
@@ -265,18 +265,18 @@ render :: proc(
 	if browsing {
 		relayout := false
 		if library_focus_pending {relayout |= consume_library_focus()}
-		if card_menu && card_menu_focus_pending {
-			card_menu_focus_pending = false
+		if card_menu.open && card_menu.focus_pending {
+			card_menu.focus_pending = false
 			relayout |= reveal_scroll_item(
 				clay.ID("card-menu-scroll"),
-				clay.ID("card-action", u32(card_menu_selected)),
+				clay.ID("card-action", u32(card_menu.selected)),
 			)
 		}
-		if settings_open && settings_focus_pending {
-			settings_focus_pending = false
+		if settings.open && settings.focus_pending {
+			settings.focus_pending = false
 			relayout |= reveal_scroll_item(
 				clay.ID("settings-scroll"),
-				clay.ID("settings-row", u32(settings_selected)),
+				clay.ID("settings-row", u32(settings.selected)),
 			)
 		}
 		if relayout {
@@ -320,7 +320,7 @@ render_commands :: proc(
 	commands := input
 	clips: [16]sdl.Rect
 	clip_depth := 1
-	clips[0] = sdl.Rect{0, 0, i32(view_width), i32(view_height)}
+	clips[0] = sdl.Rect{0, 0, i32(view.width), i32(view.height)}
 	if sdl.RenderClipEnabled(renderer) {
 		outer: sdl.Rect
 		if sdl.GetRenderClipRect(renderer, &outer) {
@@ -417,7 +417,7 @@ render_commands :: proc(
 			}
 		case .Custom:
 			data := command.renderData.custom
-			if data.customData == &search_editor {
+			if data.customData == &search.editor {
 				if !render_search_text(renderer, rect, clips[clip_depth - 1]) {return false}
 				continue
 			}

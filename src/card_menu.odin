@@ -13,29 +13,35 @@ card_press: struct {
 	page:            u32,
 	index:           int,
 }
-card_menu: bool
-card_menu_pending: bool
-card_menu_selected: int
-card_menu_focus_pending: bool
-card_menu_actions: [dynamic]model.Card_Action
-card_menu_waiting: bool
-card_menu_revision: int
-card_menu_error: string
-card_action_cover := -1
-card_action_done_until: u64
+Card_Menu_State :: struct {
+	open:              bool,
+	pending:           bool,
+	selected:          int,
+	focus_pending:     bool,
+	actions:           [dynamic]model.Card_Action,
+	waiting:           bool,
+	revision:          int,
+	error:             string,
+	action_cover:      int,
+	action_done_until: u64,
+}
+
+card_menu := Card_Menu_State {
+	action_cover = -1,
+}
 
 can_press_card :: proc() -> bool {
 	return(
 		browsing &&
 		!rail_focus &&
 		!channel_focus &&
-		!search_editing &&
-		!account_menu &&
-		!settings_open &&
-		!login_screen &&
-		!card_menu &&
-		!card_menu_waiting &&
-		card_action_done_until == 0 &&
+		!search.editing &&
+		!auth.menu_open &&
+		!settings.open &&
+		!auth.login_screen &&
+		!card_menu.open &&
+		!card_menu.waiting &&
+		card_menu.action_done_until == 0 &&
 		selected >= 0 &&
 		selected < len(catalog.videos) &&
 		!model.video_is_channel(catalog.videos[selected]) \
@@ -66,7 +72,7 @@ finish_card_press :: proc(pointer: bool, now: u64) {
 
 poll_card_press :: proc(now: u64) {
 	poll_touch_hold(now)
-	if card_action_done_until != 0 && now >= card_action_done_until {
+	if card_menu.action_done_until != 0 && now >= card_menu.action_done_until {
 		dismiss_card_menu()
 	}
 	if !card_press.active {return}
@@ -77,23 +83,23 @@ poll_card_press :: proc(now: u64) {
 }
 
 close_card_menu :: proc() {
-	card_action_cover, card_action_done_until = -1, 0
+	card_menu.action_cover, card_menu.action_done_until = -1, 0
 	card_press.active = false
-	card_menu = false
-	card_menu_pending = false
-	card_menu_waiting = false
-	card_menu_error = ""
-	card_menu_revision += 1
-	model.card_actions_destroy(&card_menu_actions)
+	card_menu.open = false
+	card_menu.pending = false
+	card_menu.waiting = false
+	card_menu.error = ""
+	card_menu.revision += 1
+	model.card_actions_destroy(&card_menu.actions)
 	dirty = true
 }
 
 // Only actions that change this feed remove a card. Other saves leave it untouched.
 dismiss_card_menu :: proc() {
 	remove := false
-	cover := card_action_cover
-	if card_action_done_until != 0 {
-		action := card_menu_actions[card_menu_selected]
+	cover := card_menu.action_cover
+	if card_menu.action_done_until != 0 {
+		action := card_menu.actions[card_menu.selected]
 		remove =
 			action.kind == .Feedback ||
 			(action.kind == .Edit_Playlist &&
@@ -106,7 +112,7 @@ dismiss_card_menu :: proc() {
 
 card_action_video :: proc() -> ^model.Video {
 	for &video in catalog.videos {
-		if video.cover_index == card_action_cover {return &video}
+		if video.cover_index == card_menu.action_cover {return &video}
 	}
 	return nil
 }
@@ -114,33 +120,33 @@ card_action_video :: proc() -> ^model.Video {
 set_watch_later_menu_action :: proc(video: ^model.Video) {
 	action, ok := yt.watch_later_action(video.id, video.watch_later)
 	if !ok {return}
-	for &existing, i in card_menu_actions {
+	for &existing, i in card_menu.actions {
 		if existing.kind == .Edit_Playlist && existing.target == "WL" {
 			model.card_action_destroy(&existing)
 			existing = action
-			if video.watch_later == .Unknown {card_menu_selected = i}
+			if video.watch_later == .Unknown {card_menu.selected = i}
 			return
 		}
 	}
-	inject_at(&card_menu_actions, 0, action)
-	card_menu_selected = 0
+	inject_at(&card_menu.actions, 0, action)
+	card_menu.selected = 0
 }
 
 ensure_playlist_menu_actions :: proc(video: ^model.Video) {
-	if !signed_in || video.id == "" {return}
+	if !auth.signed_in || video.id == "" {return}
 	insert_at := 0
-	if len(card_menu_actions) > 0 &&
-	   card_menu_actions[0].kind == .Edit_Playlist &&
-	   card_menu_actions[0].target == "WL" {
+	if len(card_menu.actions) > 0 &&
+	   card_menu.actions[0].kind == .Edit_Playlist &&
+	   card_menu.actions[0].target == "WL" {
 		insert_at = 1
 	}
 	has_playlists := false
-	for action in card_menu_actions {
+	for action in card_menu.actions {
 		if action.kind == .Playlists {has_playlists = true; break}
 	}
 	if !has_playlists {
 		if action, ok := yt.save_to_playlist_action(video.id); ok {
-			inject_at(&card_menu_actions, insert_at, action)
+			inject_at(&card_menu.actions, insert_at, action)
 			insert_at += 1
 		}
 	}
@@ -148,7 +154,7 @@ ensure_playlist_menu_actions :: proc(video: ^model.Video) {
 		playlist_id := strings.trim_prefix(browse_id, "VL")
 		if playlist_id != "" && playlist_id != "WL" && playlist_id != "LL" {
 			has_remove := false
-			for action in card_menu_actions {
+			for action in card_menu.actions {
 				if action.kind == .Edit_Playlist && action.remove && action.target == playlist_id {
 					has_remove = true
 					break
@@ -156,7 +162,7 @@ ensure_playlist_menu_actions :: proc(video: ^model.Video) {
 			}
 			if !has_remove {
 				if action, ok := yt.remove_from_playlist_action(video.id, playlist_id); ok {
-					inject_at(&card_menu_actions, insert_at, action)
+					inject_at(&card_menu.actions, insert_at, action)
 				}
 			}
 		}
@@ -168,19 +174,19 @@ prepare_watch_later :: proc() {
 	if video == nil || video.id == "" {return}
 	set_watch_later_menu_action(video)
 	ensure_playlist_menu_actions(video)
-	if video.watch_later != .Unknown || !signed_in {return}
-	card_menu_error = ""
-	card_menu_waiting = true
+	if video.watch_later != .Unknown || !auth.signed_in {return}
+	card_menu.error = ""
+	card_menu.waiting = true
 	if !submit_network(
 		{
 			kind = .Card_Membership,
 			page = page,
-			index = card_menu_revision,
+			index = card_menu.revision,
 			text = strings.clone(video.id),
 		},
 	) {
-		card_menu_waiting = false
-		card_menu_error = "Could not load actions"
+		card_menu.waiting = false
+		card_menu.error = "Could not load actions"
 	}
 }
 
@@ -195,12 +201,12 @@ read_watch_later_membership :: proc(actions: []model.Card_Action) -> model.Watch
 
 @(private = "file")
 finish_pending_card_menu :: proc() {
-	if len(card_menu_actions) == 0 {
+	if len(card_menu.actions) == 0 {
 		close_card_menu()
 		show_notice("No actions available")
-	} else if !card_menu_waiting {
-		card_menu = true
-		card_menu_pending = false
+	} else if !card_menu.waiting {
+		card_menu.open = true
+		card_menu.pending = false
 	}
 }
 
@@ -209,18 +215,18 @@ open_card_menu :: proc() {
 	close_card_menu()
 	if selected < 0 || selected >= len(catalog.videos) {return}
 	for action in catalog.videos[selected].actions {
-		append(&card_menu_actions, model.card_action_clone(action))
+		append(&card_menu.actions, model.card_action_clone(action))
 	}
-	deferred := len(card_menu_actions) == 1 && card_menu_actions[0].kind == .Menu
-	card_action_cover = catalog.videos[selected].cover_index
-	card_menu = false
-	card_menu_pending = true
-	card_menu_selected = 0
-	card_menu_focus_pending = true
+	deferred := len(card_menu.actions) == 1 && card_menu.actions[0].kind == .Menu
+	card_menu.action_cover = catalog.videos[selected].cover_index
+	card_menu.open = false
+	card_menu.pending = true
+	card_menu.selected = 0
+	card_menu.focus_pending = true
 	if deferred {
 		activate_card_action()
-		if !card_menu_waiting {
-			if card_menu_error != "" {show_notice(card_menu_error)}
+		if !card_menu.waiting {
+			if card_menu.error != "" {show_notice(card_menu.error)}
 			close_card_menu()
 		}
 	} else {
@@ -231,57 +237,57 @@ open_card_menu :: proc() {
 
 // Use the existing action request and pending state without opening a popup.
 toggle_watch_later :: proc(video_id: string) {
-	if card_menu_waiting || card_action_done_until != 0 {return}
-	if !signed_in {start_login(); return}
+	if card_menu.waiting || card_menu.action_done_until != 0 {return}
+	if !auth.signed_in {start_login(); return}
 	video := catalog.videos[selected]
 	close_card_menu()
-	card_action_cover = video.cover_index
+	card_menu.action_cover = video.cover_index
 	notice = ""
 	if video.watch_later == .Unknown {
 		prepare_watch_later()
 	} else {
 		action, ok := yt.watch_later_action(video_id, video.watch_later)
 		if !ok {close_card_menu(); return}
-		append(&card_menu_actions, action)
-		card_menu_selected = 0
+		append(&card_menu.actions, action)
+		card_menu.selected = 0
 		activate_card_action()
 	}
-	if !card_menu_waiting {
-		show_notice(card_menu_error)
+	if !card_menu.waiting {
+		show_notice(card_menu.error)
 		close_card_menu()
 	}
 }
 
 activate_card_action :: proc() {
-	if card_menu_waiting ||
-	   card_action_done_until != 0 ||
-	   card_menu_selected < 0 ||
-	   card_menu_selected >= len(card_menu_actions) {return}
-	action := card_menu_actions[card_menu_selected]
+	if card_menu.waiting ||
+	   card_menu.action_done_until != 0 ||
+	   card_menu.selected < 0 ||
+	   card_menu.selected >= len(card_menu.actions) {return}
+	action := card_menu.actions[card_menu.selected]
 	switch action.kind {
 	case .Browse:
 		// start_browse clones this ID before clearing the catalog and popup.
 		start_browse(action.target)
 	case .Edit_Playlist, .Feedback, .Playlists, .Menu:
-		if !signed_in {close_card_menu(); start_login(); return}
+		if !auth.signed_in {close_card_menu(); start_login(); return}
 		if action.kind == .Edit_Playlist && action.target == "WL" {
 			if video := card_action_video(); video != nil && video.watch_later == .Unknown {
 				prepare_watch_later()
 				return
 			}
 		}
-		card_menu_waiting = true
-		card_menu_error = ""
+		card_menu.waiting = true
+		card_menu.error = ""
 		if !submit_network(
 			{
 				kind = .Card_Action,
 				page = page,
-				index = card_menu_revision,
+				index = card_menu.revision,
 				action = model.card_action_clone(action),
 			},
 		) {
-			card_menu_waiting = false
-			card_menu_error = "Could not send action"
+			card_menu.waiting = false
+			card_menu.error = "Could not send action"
 		}
 	}
 	dirty = true
@@ -289,14 +295,14 @@ activate_card_action :: proc() {
 
 card_menu_key :: proc(code: sdl.Keycode) {
 	if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {dismiss_card_menu(); return}
-	if card_menu_waiting || card_action_done_until != 0 {return}
+	if card_menu.waiting || card_menu.action_done_until != 0 {return}
 	switch code {
 	case sdl.K_UP:
-		card_menu_selected = max(0, card_menu_selected - 1)
-		card_menu_focus_pending = true
+		card_menu.selected = max(0, card_menu.selected - 1)
+		card_menu.focus_pending = true
 	case sdl.K_DOWN:
-		card_menu_selected = min(len(card_menu_actions) - 1, card_menu_selected + 1)
-		card_menu_focus_pending = true
+		card_menu.selected = min(len(card_menu.actions) - 1, card_menu.selected + 1)
+		card_menu.focus_pending = true
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		activate_card_action()
 	}
@@ -305,10 +311,10 @@ card_menu_key :: proc(code: sdl.Keycode) {
 
 card_menu_pointer :: proc(activate: bool) {
 	if activate && pointer_outside(clay.ID("card-menu")) {dismiss_card_menu(); return}
-	if card_menu_waiting || card_action_done_until != 0 {return}
-	for _, i in card_menu_actions {
+	if card_menu.waiting || card_menu.action_done_until != 0 {return}
+	for _, i in card_menu.actions {
 		if pointer_hit(clay.ID("card-action", u32(i))) {
-			card_menu_selected = i
+			card_menu.selected = i
 			if activate {activate_card_action()}
 			return
 		}
@@ -366,7 +372,7 @@ card_menu_layout :: proc() {
 			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
 		},
 		) {
-			if card_menu_error != "" {label(card_menu_error, .Small, COLOR_MUTED)}
+			if card_menu.error != "" {label(card_menu.error, .Small, COLOR_MUTED)}
 			if clay.UI(clay.ID("card-menu-scroll"))(
 			{
 				layout = {
@@ -382,9 +388,9 @@ card_menu_layout :: proc() {
 				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
 			},
 			) {
-				for action, i in card_menu_actions {
+				for action, i in card_menu.actions {
 					id := clay.ID("card-action", u32(i))
-					focused := !touch_mode && i == card_menu_selected
+					focused := !touch_mode && i == card_menu.selected
 					hovered := pointer_hovered(id)
 					bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
 					fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
@@ -404,8 +410,8 @@ card_menu_layout :: proc() {
 					},
 					) {
 						glyph := card_action_icon(action)
-						if i == card_menu_selected {
-							if card_menu_waiting {glyph = .Spinner} else if card_action_done_until != 0 {glyph = .Check}
+						if i == card_menu.selected {
+							if card_menu.waiting {glyph = .Spinner} else if card_menu.action_done_until != 0 {glyph = .Check}
 						}
 						icon(glyph, 28, focused ? &TINT_DARK : nil)
 						label(action.label, .Small, fg)
@@ -417,16 +423,16 @@ card_menu_layout :: proc() {
 }
 
 apply_card_result :: proc(result: ^Network_Result) {
-	if (!card_menu && !card_menu_waiting) || result.index != card_menu_revision {return}
-	card_menu_waiting = false
+	if (!card_menu.open && !card_menu.waiting) || result.index != card_menu.revision {return}
+	card_menu.waiting = false
 	if result.error != .None {
-		if card_menu {
-			card_menu_error = "Action failed"
-		} else if card_menu_pending {
-			if result.kind == .Card_Membership && len(card_menu_actions) > 0 {
-				card_menu = true
-				card_menu_pending = false
-				card_menu_error = "Could not load Watch later"
+		if card_menu.open {
+			card_menu.error = "Action failed"
+		} else if card_menu.pending {
+			if result.kind == .Card_Membership && len(card_menu.actions) > 0 {
+				card_menu.open = true
+				card_menu.pending = false
+				card_menu.error = "Could not load Watch later"
 			} else {
 				close_card_menu()
 				show_notice("Could not load actions")
@@ -439,16 +445,16 @@ apply_card_result :: proc(result: ^Network_Result) {
 		if video := card_action_video(); video != nil {
 			video.watch_later = read_watch_later_membership(result.actions[:])
 			set_watch_later_menu_action(video)
-			if card_menu_pending {
-				card_menu = true
-				card_menu_pending = false
-				card_menu_focus_pending = true
-				if video.watch_later == .Unknown {card_menu_error = "Could not load Watch later"}
-			} else if !card_menu {
+			if card_menu.pending {
+				card_menu.open = true
+				card_menu.pending = false
+				card_menu.focus_pending = true
+				if video.watch_later == .Unknown {card_menu.error = "Could not load Watch later"}
+			} else if !card_menu.open {
 				if video.watch_later != .Unknown {
 					activate_card_action()
-					if !card_menu_waiting {
-						show_notice(card_menu_error)
+					if !card_menu.waiting {
+						show_notice(card_menu.error)
 						close_card_menu()
 					}
 				} else {
@@ -456,35 +462,35 @@ apply_card_result :: proc(result: ^Network_Result) {
 					show_notice("Could not update Watch later")
 				}
 			} else if video.watch_later == .Unknown {
-				card_menu_error = "Could not load Watch later"
+				card_menu.error = "Could not load Watch later"
 			}
-		} else if !card_menu {
+		} else if !card_menu.open {
 			close_card_menu()
 		}
 	} else if result.append {
-		panel := card_menu_actions[card_menu_selected].kind == .Menu
+		panel := card_menu.actions[card_menu.selected].kind == .Menu
 		if !panel {
 			if video := card_action_video(); video != nil {
 				video.watch_later = read_watch_later_membership(result.actions[:])
 			}
 		}
-		model.card_actions_destroy(&card_menu_actions)
-		card_menu_actions = result.actions
+		model.card_actions_destroy(&card_menu.actions)
+		card_menu.actions = result.actions
 		result.actions = nil
-		card_menu_selected = 0
+		card_menu.selected = 0
 		if panel {
-			card_menu_focus_pending = true
+			card_menu.focus_pending = true
 			prepare_watch_later()
 			finish_pending_card_menu()
 		}
 	} else {
-		action := card_menu_actions[card_menu_selected]
+		action := card_menu.actions[card_menu.selected]
 		if action.kind == .Edit_Playlist && action.target == "WL" {
 			if video := card_action_video(); video != nil {
 				video.watch_later = action.remove ? .Absent : .Present
 			}
 		}
-		card_action_done_until = sdl.GetTicks() + 1000
+		card_menu.action_done_until = sdl.GetTicks() + 1000
 	}
 	dirty = true
 }

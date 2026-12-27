@@ -93,8 +93,8 @@ update_catalog_watch_progress :: proc(id: string, position_ms, dur_ms: f64, fini
 
 report_watch_progress :: proc(h: ^Watch_Progress, finished: bool = false) {
 	if h.id == "" ||
-	   h.account != account_revision ||
-	   !signed_in ||
+	   h.account != auth.revision ||
+	   !auth.signed_in ||
 	   h.position < 0 ||
 	   (h.position == h.reported_position && !finished) {return}
 	update_catalog_watch_progress(h.id, h.position * 1000, duration_ms, finished)

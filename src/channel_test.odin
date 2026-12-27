@@ -28,7 +28,7 @@ channel_sort_keeps_header_and_back_restores_the_origin_feed :: proc(t: ^testing.
 		restore_selected, page, selected = -1, 0, 0
 	}
 	browsing = true
-	account_menu, login_screen, search_editing, rail_focus = false, false, false, false
+	auth.menu_open, auth.login_screen, search.editing, rail_focus = false, false, false, false
 	browse_id = strings.clone("FEsubscriptions")
 	selected = 5
 	start_browse("UC-example", "videos-param")
@@ -151,9 +151,9 @@ channel_sort_keeps_header_and_back_restores_the_origin_feed :: proc(t: ^testing.
 	testing.expect_value(t, len(browse_forward), 0)
 
 	// Switching sidebar sections records history and restores rail_active on back/forward.
-	saved_signed, saved_rail, saved_cursor := signed_in, rail_active, rail_cursor
-	defer {signed_in, rail_active, rail_cursor = saved_signed, saved_rail, saved_cursor}
-	signed_in = true
+	saved_signed, saved_rail, saved_cursor := auth.signed_in, rail_active, rail_cursor
+	defer {auth.signed_in, rail_active, rail_cursor = saved_signed, saved_rail, saved_cursor}
+	auth.signed_in = true
 	rail_active = .Subscriptions
 	activate_navigation(.Home)
 	if home_req, ok4 := chan.try_recv(network_requests); testing.expect(t, ok4) {

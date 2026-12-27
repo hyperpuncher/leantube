@@ -125,10 +125,10 @@ continuation_appends_cards_and_rejects_stale_pages :: proc(t: ^testing.T) {
 	browse_id = strings.clone("FEsubscriptions")
 	for current_playlist in ([2]bool{false, true}) {
 		if current_playlist {delete(browse_id); browse_id = strings.clone("VLWL")}
-		card_action_cover, card_action_done_until = 0, 1
-		card_menu_selected = 0
+		card_menu.action_cover, card_menu.action_done_until = 0, 1
+		card_menu.selected = 0
 		append(
-			&card_menu_actions,
+			&card_menu.actions,
 			model.card_action_clone({kind = .Edit_Playlist, target = "WL", remove = true}),
 		)
 		dismiss_card_menu()
@@ -350,11 +350,11 @@ playing_controls_hide_only_while_playing :: proc(t: ^testing.T) {
 	testing.expect(t, player_controls_visible())
 	// Expired controls_until while paused must not force a 0ms busy-wait.
 	saved_dirty, saved_return := dirty, return_to_grid
-	saved_settle, saved_toast := view_settle_frames, toast_until
-	dirty, return_to_grid, view_settle_frames, toast_until = false, false, 0, 0
+	saved_settle, saved_toast := view.settle_frames, toast_until
+	dirty, return_to_grid, view.settle_frames, toast_until = false, false, 0, 0
 	defer {
 		dirty, return_to_grid = saved_dirty, saved_return
-		view_settle_frames, toast_until = saved_settle, saved_toast
+		view.settle_frames, toast_until = saved_settle, saved_toast
 	}
 	controls_until = 1000
 	testing.expect_value(t, next_event_timeout_ms(5000, 250), i32(250))

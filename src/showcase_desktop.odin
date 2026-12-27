@@ -114,15 +114,15 @@ run_showcase :: proc(renderer: ^sdl.Renderer) {
 	)
 
 	// Subscriptions grid.
-	auth_accounts = make([dynamic]Auth_Token)
-	append(&auth_accounts, Auth_Token{})
-	auth_active = 0
-	signed_in = true
-	account_avatars[0] = load_showcase_texture(renderer, manifest.account_avatar, 132)
-	assert(account_avatars[0] != nil, "could not load showcase account avatar")
+	auth.accounts = make([dynamic]Auth_Token)
+	append(&auth.accounts, Auth_Token{})
+	auth.active = 0
+	auth.signed_in = true
+	auth.avatars[0] = load_showcase_texture(renderer, manifest.account_avatar, 132)
+	assert(auth.avatars[0] != nil, "could not load showcase account avatar")
 	defer {
 		close_account_avatars()
-		delete(auth_accounts)
+		delete(auth.accounts)
 		clear_player_channel()
 	}
 
@@ -202,7 +202,7 @@ run_showcase :: proc(renderer: ^sdl.Renderer) {
 	}
 	if len(player_audio_tracks) > 0 {player_audio_index = 0}
 	for label in p.subtitles {
-		append(&player_subtitles, yt.Subtitle_Track{label = strings.clone(label)})
+		append(&subtitles.tracks, yt.Subtitle_Track{label = strings.clone(label)})
 	}
 	player_channel_id = strings.clone(p.channel_id)
 	player_channel_avatar = load_showcase_texture(renderer, p.avatar_path, 2 * PLAYER_AVATAR_SIZE)

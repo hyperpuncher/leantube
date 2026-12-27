@@ -17,17 +17,17 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	selected = 0
 	viewport := clay.GetElementData(clay.ID("library-scroll")).boundingBox
 	key(sdl.K_TAB)
-	assert(search_editing)
+	assert(search.editing)
 	event: sdl.Event
 	event.type = .TEXT_INPUT
 	event.text.text = "café"
 	handle_event(renderer, event)
-	assert(strings.to_string(search_text) == "café")
+	assert(strings.to_string(search.text) == "café")
 	event = {}
 	event.type = .KEY_DOWN
 	event.key.raw = 412
 	handle_event(renderer, event)
-	assert(!search_editing && running && browsing)
+	assert(!search.editing && running && browsing)
 	assert(catalog.query != "café", "back must cancel text entry without changing the page")
 	key(sdl.K_TAB)
 	event = {}
@@ -80,7 +80,7 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		input := clay.GetElementData(clay.ID("search-text")).boundingBox
 		controls_pointer(renderer, input.x + caret, input.y + input.height / 2, true, true)
 		assert(
-			search_editor.selection == ([2]int{2, 2}),
+			search.editor.selection == ([2]int{2, 2}),
 			"click must preserve the insertion boundary",
 		)
 	}
@@ -95,10 +95,10 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	event.key.mod = sdl.KMOD_LSHIFT
 	handle_event(renderer, event)
 	snapshot(renderer, surface, "search-edit-selection")
-	assert(search_editor.selection == ([2]int{1, 0}))
+	assert(search.editor.selection == ([2]int{1, 0}))
 	input := clay.GetElementData(clay.ID("search-text")).boundingBox
 	controls_pointer(renderer, input.x + scaled(1), input.y + input.height / 2, true, true)
-	assert(search_editor.selection == ([2]int{0, 0}))
+	assert(search.editor.selection == ([2]int{0, 0}))
 	snapshot(renderer, surface, "search-edit-caret-start")
 	x, y := i32(math.round(input.x)), i32(input.y + input.height / 2)
 	pixel: u8
@@ -119,13 +119,13 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(scroll.scrollPosition^[1] == before, "search must block background scrolling")
 	saved_page := page
 	controls_pointer(renderer, home_x, home_y, true, true)
-	assert(!search_editing && page == saved_page, "outside click must dismiss without navigating")
+	assert(!search.editing && page == saved_page, "outside click must dismiss without navigating")
 	edit_search(nil)
 	append_search_text("Linus Tech Tips")
 	search_key(sdl.K_END, nil)
 	for state in 0 ..< 3 {
 		key(sdl.K_RETURN)
-		assert(search_loading && !search_editing && len(catalog.videos) == 0)
+		assert(search_loading && !search.editing && len(catalog.videos) == 0)
 		assert(loading_active(), "initial loading must still animate its spinner")
 		if state == 0 {snapshot(renderer, surface, "search-loading")}
 		request, ready := chan.try_recv(network_requests)
@@ -165,8 +165,8 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	snapshot(renderer, surface, "toast")
 	toast := clay.GetElementData(clay.ID("toast"))
 	assert(toast.found && toast.boundingBox.x >= 0 && toast.boundingBox.y >= 0)
-	assert(toast.boundingBox.x + toast.boundingBox.width <= view_width)
-	assert(toast.boundingBox.y + toast.boundingBox.height <= view_height)
+	assert(toast.boundingBox.x + toast.boundingBox.width <= view.width)
+	assert(toast.boundingBox.y + toast.boundingBox.height <= view.height)
 	assert(clay.GetElementData(clay.ID("video", 0)).boundingBox == card)
 	expire_toast(toast_until)
 	assert(render(renderer))
@@ -174,9 +174,9 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	notice = ""
 
 	// History uses the same authenticated browse and continuation path as other feeds.
-	saved_signed_in := signed_in
-	defer {signed_in = saved_signed_in}
-	signed_in = true
+	saved_signed_in := auth.signed_in
+	defer {auth.signed_in = saved_signed_in}
+	auth.signed_in = true
 	activate_navigation(.History)
 	history_request, history_ready := chan.try_recv(network_requests)
 	assert(history_ready && history_request.kind == .Browse && history_request.text == "FEhistory")

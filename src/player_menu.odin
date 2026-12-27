@@ -157,7 +157,7 @@ player_menu_count :: proc(menu: Player_Menu = player_menu) -> int {
 	case .Audio:
 		return len(player_audio_tracks)
 	case .Subtitles:
-		return len(player_subtitles) + 1
+		return len(subtitles.tracks) + 1
 	case .Quality:
 		return len(player_qualities)
 	}
@@ -173,7 +173,7 @@ player_menu_active_index :: proc(menu: Player_Menu = player_menu) -> int {
 	case .Audio:
 		return player_audio_index
 	case .Subtitles:
-		return player_subtitle_index + 1
+		return subtitles.index + 1
 	case .Quality:
 		return player_quality_index
 	}
@@ -191,7 +191,7 @@ open_player_menu :: proc(menu: Player_Menu) {
 		if len(player_audio_tracks) <= 1 {return}
 		player_control_cursor = .Audio
 	case .Subtitles:
-		if len(player_subtitles) == 0 {return}
+		if len(subtitles.tracks) == 0 {return}
 		player_control_cursor = .Subtitles
 	case .Quality:
 		if len(player_qualities) <= 1 {return}
@@ -374,7 +374,7 @@ player_menu_row_info :: proc(menu: Player_Menu, i: int) -> (text, badge: string)
 		return tr.label, b
 	case .Subtitles:
 		if i == 0 {return "Off", ""}
-		sub := player_subtitles[i - 1]
+		sub := subtitles.tracks[i - 1]
 		return sub.label, sub.is_auto ? "Auto" : ""
 	case .Quality:
 		return player_quality_labels[i], ""
@@ -386,14 +386,14 @@ player_menu_layout :: proc() {
 	count := player_menu_count()
 	if player_menu == .None || count == 0 {return}
 	panel_w: f32 = (player_menu == .Audio || player_menu == .Subtitles) ? 380 : 280
-	max_list_h := max(scaled(72), view_height - scaled(240))
+	max_list_h := max(scaled(72), view.height - scaled(240))
 	active_idx := player_menu_active_index()
 	portrait := mobile_portrait()
 	max_w := safe_width() - scaled(portrait ? 48 : 96)
-	bottom_off := safe_bottom + scaled(portrait ? 168 : 108)
-	right_off := safe_right + scaled(portrait ? 24 : 48)
+	bottom_off := view.safe_bottom + scaled(portrait ? 168 : 108)
+	right_off := view.safe_right + scaled(portrait ? 24 : 48)
 	radius := scaled(20)
-	max_panel_h := view_height - safe_top - bottom_off - scaled(32)
+	max_panel_h := view.height - view.safe_top - bottom_off - scaled(32)
 	if clay.UI(clay.ID("player-menu"))(
 	{
 		layout = {
@@ -475,7 +475,7 @@ player_menu_layout :: proc() {
 						layout = {
 							sizing = {
 								width = clay.SizingGrow({}),
-								height = clay.SizingFixed(scaled(mobile_device ? 68 : 52)),
+								height = clay.SizingFixed(scaled(view.mobile ? 68 : 52)),
 							},
 							padding = padding(16, 16, 0, 0),
 							childGap = spacing(10),

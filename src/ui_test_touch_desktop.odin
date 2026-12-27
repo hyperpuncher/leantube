@@ -20,8 +20,8 @@ send_finger :: proc(
 		timestamp = timestamp_ns,
 		touchID   = 1,
 		fingerID  = finger,
-		x         = px / view_width,
-		y         = py / view_height,
+		x         = px / view.width,
+		y         = py / view.height,
 		pressure  = kind == .FINGER_UP || kind == .FINGER_CANCELED ? 0 : 1,
 	}
 	_ = handle_event(renderer, ev)
@@ -113,7 +113,7 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	poll_card_press(touch.started_ms + CARD_HOLD_MS)
 	send_finger(renderer, .FINGER_UP, cx, cy)
 	assert(
-		card_menu && browsing && !loaded,
+		card_menu.open && browsing && !loaded,
 		"long-press must open card menu and keep it on release",
 	)
 	close_card_menu()
@@ -137,25 +137,25 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	hx, hy := box_center(clay.ID("navigation-item", u32(Navigation.Home)))
 	saved_rail := rail_active
 	drag(renderer, hx, hy, sx, sy)
-	assert(!settings_open && rail_active == saved_rail, "drag onto another button must cancel")
+	assert(!settings.open && rail_active == saved_rail, "drag onto another button must cancel")
 	send_finger(renderer, .FINGER_DOWN, sx, sy)
 	send_finger(renderer, .FINGER_MOTION, sx + scaled(40), sy)
 	send_finger(renderer, .FINGER_MOTION, sx, sy)
 	send_finger(renderer, .FINGER_UP, sx, sy)
-	assert(!settings_open, "leaving touch slop and returning must cancel tap")
+	assert(!settings.open, "leaving touch slop and returning must cancel tap")
 	send_finger(renderer, .FINGER_DOWN, sx, sy, 1)
 	send_finger(renderer, .FINGER_DOWN, hx, hy, 2)
 	send_finger(renderer, .FINGER_UP, sx, sy, 1)
-	assert(!settings_open, "second finger down must cancel single tap")
+	assert(!settings.open, "second finger down must cancel single tap")
 	// Clean tap opens Settings; drag out does not dismiss; close button dismisses.
 	tap(renderer, sx, sy)
-	assert(settings_open && render(renderer))
+	assert(settings.open && render(renderer))
 	menu_box := clay.GetElementData(clay.ID("settings-menu")).boundingBox
 	drag(renderer, menu_box.x + scaled(20), menu_box.y + scaled(20), scaled(4), scaled(4))
-	assert(settings_open, "dragging out of modal must not dismiss it")
+	assert(settings.open, "dragging out of modal must not dismiss it")
 	close_x, close_y := box_center(clay.ID("settings-close"))
 	tap(renderer, close_x, close_y)
-	assert(!settings_open && render(renderer))
+	assert(!settings.open && render(renderer))
 
 	// Cancel aborts cleanly; clean tap opens playback.
 	send_finger(renderer, .FINGER_DOWN, cx, cy)
@@ -173,18 +173,18 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	}
 	paused = false
 	controls_until = 0
-	send_finger(renderer, .FINGER_DOWN, view_width / 2, view_height / 2)
-	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
+	send_finger(renderer, .FINGER_DOWN, view.width / 2, view.height / 2)
+	send_finger(renderer, .FINGER_UP, view.width / 2, view.height / 2)
 	assert(player_controls_visible() && !paused, "first tap in player must reveal controls only")
 	assert(render(renderer))
 	// Dragging off a player button or past slop on video area must not pause.
 	ptx, pty := box_center(clay.ID("player-toggle"))
-	drag(renderer, ptx, pty, view_width / 2, view_height / 2)
-	drag(renderer, view_width / 2, view_height / 2, view_width / 2 + scaled(60), view_height / 2)
+	drag(renderer, ptx, pty, view.width / 2, view.height / 2)
+	drag(renderer, view.width / 2, view.height / 2, view.width / 2 + scaled(60), view.height / 2)
 	assert(!paused, "player drag-off and drag-slop must cancel pause toggle")
 
-	send_finger(renderer, .FINGER_DOWN, view_width / 2, view_height / 2)
-	send_finger(renderer, .FINGER_UP, view_width / 2, view_height / 2)
+	send_finger(renderer, .FINGER_DOWN, view.width / 2, view.height / 2)
+	send_finger(renderer, .FINGER_UP, view.width / 2, view.height / 2)
 	assert(paused, "tapping empty video area with controls visible must toggle pause")
 
 	hit := clay.GetElementData(clay.ID("timeline")).boundingBox

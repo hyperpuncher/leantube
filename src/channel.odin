@@ -157,7 +157,7 @@ browse_go_forward :: proc() -> bool {
 }
 
 channel_subscribe_visible :: proc() -> bool {
-	return signed_in && catalog.channel.id != "" && catalog.channel.subscribed != .Unknown
+	return auth.signed_in && catalog.channel.id != "" && catalog.channel.subscribed != .Unknown
 }
 
 @(private = "file")
@@ -171,7 +171,7 @@ channel_bar_count :: proc() -> int {
 }
 
 request_channel_subscription :: proc() {
-	if !signed_in || catalog.channel.id == "" {return}
+	if !auth.signed_in || catalog.channel.id == "" {return}
 	_ = submit_network(
 		{kind = .Channel_Subscription, page = page, text = strings.clone(catalog.channel.id)},
 	)
@@ -284,7 +284,7 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 	count := channel_bar_count()
 	if count == 0 {return false}
 	if !channel_focus {
-		if code != sdl.K_UP || selected >= grid_columns {return false}
+		if code != sdl.K_UP || selected >= view.grid_columns {return false}
 		channel_focus = true
 		channel_cursor = clamp(channel_cursor, 0, count - 1)
 	} else {
@@ -509,7 +509,7 @@ channel_sort_menu_layout :: proc() {
 					layout = {
 						sizing = {
 							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(scaled(mobile_device ? 68 : 52)),
+							height = clay.SizingFixed(scaled(view.mobile ? 68 : 52)),
 						},
 						padding = padding(14, 14, 0, 0),
 						childGap = spacing(10),
@@ -585,11 +585,11 @@ channel_layout :: proc() {
 	compact_land := mobile_landscape()
 	header_pad: clay.Padding
 	if portrait {
-		header_pad = {spacing(8), spacing(8), u16(safe_top) + spacing(20), 0}
+		header_pad = {spacing(8), spacing(8), u16(view.safe_top) + spacing(20), 0}
 	} else if compact_land {
-		header_pad = {spacing(4), 0, u16(safe_top) + spacing(18), 0}
+		header_pad = {spacing(4), 0, u16(view.safe_top) + spacing(18), 0}
 	} else {
-		header_pad = {0, 0, u16(safe_top) + spacing(28), 0}
+		header_pad = {0, 0, u16(view.safe_top) + spacing(28), 0}
 	}
 	compact := portrait || compact_land
 	if clay.UI(clay.ID("channel-header"))(

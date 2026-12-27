@@ -13,9 +13,7 @@ Overlay_State :: struct {
 	renderer:       ^sdl.Renderer,
 	saved_assets:   Render_Assets,
 	saved_avatar:   ^sdl.Texture,
-	saved_w:        f32,
-	saved_h:        f32,
-	saved_scale:    f32,
+	saved_view:     View_State,
 	fade_top:       [dynamic]u8,
 	fade_bot:       [dynamic]u8,
 	static_pushed:  bool,
@@ -90,9 +88,7 @@ overlay_begin :: proc(w, h: i32, scale: f32) -> (ov: Overlay_State, ok: bool) {
 
 	ov.saved_assets = render_assets
 	ov.saved_avatar = player_channel_avatar
-	ov.saved_w = view_width
-	ov.saved_h = view_height
-	ov.saved_scale = ui_scale
+	ov.saved_view = view
 
 	engine := ttf.CreateRendererTextEngine(ov.renderer)
 	if engine == nil {
@@ -106,7 +102,7 @@ overlay_begin :: proc(w, h: i32, scale: f32) -> (ov: Overlay_State, ok: bool) {
 	player_channel_avatar = nil
 	overlay_external_fades = true
 	overlay_surface = ov.surface
-	view_width, view_height, ui_scale = 0, 0, scale
+	view.width, view.height, view.scale = 0, 0, scale
 	_ = overlay_sync_avatar(&ov)
 	return ov, true
 }
@@ -130,13 +126,14 @@ overlay_end :: proc(ov: ^Overlay_State) {
 
 	render_assets = ov.saved_assets
 	player_channel_avatar = ov.saved_avatar
-	if ov.saved_w > 0 &&
-	   ov.saved_h > 0 &&
-	   ov.saved_scale == ui_scale &&
-	   i32(ov.saved_h) == ov.surface.h {
-		view_width, view_height, ui_scale = ov.saved_w, ov.saved_h, ov.saved_scale
+	if ov.saved_view.width > 0 &&
+	   ov.saved_view.height > 0 &&
+	   ov.saved_view.scale == view.scale &&
+	   i32(ov.saved_view.height) == ov.surface.h {
+		view = ov.saved_view
 	} else {
-		view_width, view_height, ui_scale = 0, 0, ov.saved_scale
+		view = ov.saved_view
+		view.width, view.height = 0, 0
 	}
 
 	sdl.DestroyRenderer(ov.renderer)
@@ -260,24 +257,24 @@ push_leantube_osd :: proc(
 	if osd_w <= 0 || osd_h <= 0 {osd_w, osd_h = i64(ov.surface.w), i64(ov.surface.h)}
 
 	sync_subtitle_overlay :: proc(mpv: ^MPV_Handle, ov: ^Overlay_State, osd_w, osd_h: i64) {
-		if subtitle_bounds.w > 0 && subtitle_bounds.h > 0 {
+		if subtitles.bounds.w > 0 && subtitles.bounds.h > 0 {
 			if !ov.sub_pushed ||
 			   ov.sub_key != render_assets.sub_key ||
-			   ov.sub_rect != subtitle_bounds {
+			   ov.sub_rect != subtitles.bounds {
 				push_overlay_rect(
 					mpv,
 					ov,
 					"7",
-					subtitle_bounds.x,
-					subtitle_bounds.y,
-					subtitle_bounds.w,
-					subtitle_bounds.h,
+					subtitles.bounds.x,
+					subtitles.bounds.y,
+					subtitles.bounds.w,
+					subtitles.bounds.h,
 					osd_w,
 					osd_h,
 				)
 				ov.sub_pushed = true
 				ov.sub_key = render_assets.sub_key
-				ov.sub_rect = subtitle_bounds
+				ov.sub_rect = subtitles.bounds
 			}
 		} else if ov.sub_pushed {
 			mpv_cmd(mpv, "overlay-remove", "7")
@@ -297,11 +294,11 @@ push_leantube_osd :: proc(
 			ov.menu_pushed = false
 			ov.tooltip_pushed = false
 		}
-		subtitle_bounds = {}
-		if player_subtitle_index >= 0 {
+		subtitles.bounds = {}
+		if subtitles.index >= 0 {
 			saved_dismissed := player_controls_dismissed
 			player_controls_dismissed = true
-			if !render(ov.renderer) {subtitle_bounds = {}}
+			if !render(ov.renderer) {subtitles.bounds = {}}
 			player_controls_dismissed = saved_dismissed
 		}
 		sync_subtitle_overlay(mpv, ov, osd_w, osd_h)
@@ -321,7 +318,7 @@ push_leantube_osd :: proc(
 		!ov.menu_pushed &&
 		!ov.toast_pushed &&
 		notice == "" &&
-		player_subtitle_index < 0 &&
+		subtitles.index < 0 &&
 		!ov.sub_pushed
 	ok: bool
 	if fast_bottom {

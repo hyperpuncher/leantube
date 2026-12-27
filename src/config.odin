@@ -82,7 +82,7 @@ quality_from_key :: proc(key: string) -> (Quality_Preference, bool) {
 
 config_path :: proc() -> string {
 	directory := config_directory
-	if directory == "" {directory = auth_directory}
+	if directory == "" {directory = auth.directory}
 	if directory == "" {directory = app_directory}
 	return fmt.aprintf("%s/config.json", directory)
 }
@@ -218,14 +218,14 @@ config_visible_feed_section_count :: proc() -> int {
 config_can_show_section :: proc(index: int) -> bool {
 	if index < 0 || index >= len(app_config.sections) {return false}
 	section := app_config.sections[index]
-	if !mobile_device || section.visible || !is_feed_section(section.id) {return true}
+	if !view.mobile || section.visible || !is_feed_section(section.id) {return true}
 	return config_visible_feed_section_count() < MOBILE_MAX_SECTIONS
 }
 
 // On compact phones, keep at most MOBILE_MAX_SECTIONS feed sections visible so Settings
 // matches the portrait bottom bar and landscape rail 1-to-1.
 config_enforce_mobile_limit :: proc() {
-	if !mobile_device {return}
+	if !view.mobile {return}
 	seen := 0
 	for &section in app_config.sections {
 		if !section.visible || !is_feed_section(section.id) {continue}

@@ -30,8 +30,8 @@ modal_scrim :: proc() {
 	{
 		layout = {
 			sizing = {
-				width = clay.SizingFixed(view_width),
-				height = clay.SizingFixed(view_height),
+				width = clay.SizingFixed(view.width),
+				height = clay.SizingFixed(view.height),
 			},
 		},
 		backgroundColor = {0, 0, 0, 160},
@@ -41,7 +41,7 @@ modal_scrim :: proc() {
 }
 
 modal_close_button :: proc(id: clay.ElementId) {
-	size := scaled(mobile_device ? 64 : 48)
+	size := scaled(view.mobile ? 64 : 48)
 	if clay.UI(id)(
 	{
 		layout = {
@@ -52,6 +52,6 @@ modal_close_button :: proc(id: clay.ElementId) {
 		cornerRadius = clay.CornerRadiusAll(size / 2),
 	},
 	) {
-		icon(.Close, mobile_device ? 26 : 22)
+		icon(.Close, view.mobile ? 26 : 22)
 	}
 }

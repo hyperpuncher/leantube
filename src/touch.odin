@@ -93,7 +93,7 @@ touch_ppi :: proc(renderer: ^sdl.Renderer) -> f32 {
 			}
 		}
 	}
-	return 240 * max(ui_scale, 0.5)
+	return 240 * max(view.scale, 0.5)
 }
 
 @(private = "file")
@@ -165,16 +165,16 @@ touch_coords :: proc(
 		if !sdl.RenderCoordinatesFromWindow(renderer, win_x, win_y, &point[0], &point[1]) {return}
 		return win_x, win_y, point, true
 	}
-	if view_width <= 0 || view_height <= 0 {return}
-	win_x, win_y = tx * view_width, ty * view_height
+	if view.width <= 0 || view.height <= 0 {return}
+	win_x, win_y = tx * view.width, ty * view.height
 	return win_x, win_y, {win_x, win_y}, true
 }
 
 @(private = "file")
 touch_active_scroll_id :: proc() -> clay.ElementId {
 	if browsing {
-		if card_menu {return clay.ID("card-menu-scroll")}
-		if settings_open {return clay.ID("settings-scroll")}
+		if card_menu.open {return clay.ID("card-menu-scroll")}
+		if settings.open {return clay.ID("settings-scroll")}
 		if library_interactive() {return clay.ID("library-scroll")}
 	} else if player_menu_open() {
 		return clay.ID("player-menu-scroll")
@@ -192,7 +192,7 @@ touch_scroll_target :: proc() -> clay.ElementId {
 touch_card_under_pointer :: proc() -> (index: int, ok: bool) {
 	if !library_interactive() {return 0, false}
 	first, last := visible_rows()
-	for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
+	for i in first * view.grid_columns ..< min(last * view.grid_columns, len(catalog.videos)) {
 		if clay.PointerOver(clay.ID("watch-later", u32(i))) ||
 		   clay.PointerOver(clay.ID("card-avatar", u32(i))) {
 			return 0, false

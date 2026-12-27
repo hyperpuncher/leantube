@@ -60,7 +60,7 @@ reload_feed :: proc() {
 
 start_default_section :: proc(window: ^sdl.Window = nil) {
 	target := config_effective_default_section()
-	if !signed_in {
+	if !auth.signed_in {
 		if target == .Search {
 			edit_search(window)
 		} else {
@@ -79,19 +79,19 @@ activate_navigation :: proc(
 	rail_cursor = item
 	switch item {
 	case .Account:
-		if search_editing {finish_search_input(window)}
-		if signed_in {
-			account_menu_selected = max(0, auth_active)
-			account_menu = true
+		if search.editing {finish_search_input(window)}
+		if auth.signed_in {
+			auth.menu_selected = max(0, auth.active)
+			auth.menu_open = true
 		} else {start_login()}
 	case .Settings:
-		if search_editing {finish_search_input(window)}
+		if search.editing {finish_search_input(window)}
 		open_settings()
 	case .Search:
 		edit_search(window)
 	case .Subscriptions, .Channels, .Watch_Later, .History, .Home, .Playlists, .Liked:
-		if search_editing {finish_search_input(window)}
-		if !signed_in {start_login(); return}
+		if search.editing {finish_search_input(window)}
+		if !auth.signed_in {start_login(); return}
 		if rail_active == item &&
 		   browse_id == NAV_ITEMS[item].browse_id &&
 		   notice == "" &&
@@ -115,7 +115,7 @@ navigation_key :: proc(code: sdl.Keycode, window: ^sdl.Window) -> bool {
 	buf: [len(Navigation)]Navigation
 	items := config_visible_rail(&buf)
 	if !rail_focus {
-		if code == sdl.K_LEFT && selected % grid_columns == 0 {
+		if code == sdl.K_LEFT && selected % view.grid_columns == 0 {
 			rail_focus = true
 			rail_cursor = items[rail_index(items, rail_active)]
 			dirty = true
@@ -153,9 +153,9 @@ mobile_top_bar :: proc() {
 		layout = {
 			sizing = {width = clay.SizingGrow({})},
 			padding = {
-				left = u16(safe_left) + spacing(16),
-				right = u16(safe_right) + spacing(16),
-				top = u16(safe_top) + spacing(8),
+				left = u16(view.safe_left) + spacing(16),
+				right = u16(view.safe_right) + spacing(16),
+				top = u16(view.safe_top) + spacing(8),
 				bottom = spacing(10),
 			},
 			childGap = spacing(10),
@@ -212,14 +212,14 @@ mobile_bottom_bar :: proc() {
 		backgroundColor = COLOR_SURFACE,
 	},
 	) {}
-	bot_pad := max(u16(safe_bottom), spacing(12)) + spacing(6)
+	bot_pad := max(u16(view.safe_bottom), spacing(12)) + spacing(6)
 	if clay.UI(clay.ID("navigation"))(
 	{
 		layout = {
 			sizing = {width = clay.SizingGrow({})},
 			padding = {
-				left = u16(safe_left) + spacing(10),
-				right = u16(safe_right) + spacing(10),
+				left = u16(view.safe_left) + spacing(10),
+				right = u16(view.safe_right) + spacing(10),
 				top = spacing(8),
 				bottom = bot_pad,
 			},
@@ -256,9 +256,9 @@ navigation_layout :: proc() {
 	items := config_visible_rail(&buf)
 	count := len(items)
 	usable_h := max(scaled(120), safe_height())
-	pad_y := f32(spacing(mobile_device ? 16 : 32))
+	pad_y := f32(spacing(view.mobile ? 16 : 32))
 	item_size := scaled(72)
-	gap := scaled(mobile_device ? 12 : 20)
+	gap := scaled(view.mobile ? 12 : 20)
 	if count > 1 {
 		needed := pad_y * 2 + item_size * f32(count)
 		if needed > usable_h {
@@ -275,20 +275,23 @@ navigation_layout :: proc() {
 		gap = clamp(
 			(usable_h - pad_y * 2 - item_size * f32(count)) / f32(count - 1),
 			0,
-			scaled(mobile_device ? 14 : 20),
+			scaled(view.mobile ? 14 : 20),
 		)
 	}
 	glyph_size := 32 * (item_size / scaled(72))
 	account_size := 56 * (item_size / scaled(72))
-	pad_top := u16(math.round(safe_top + pad_y))
-	pad_bottom := u16(math.round(safe_bottom + pad_y))
-	rail_w := scaled(f32(mobile_device ? RAIL_WIDTH_MOBILE : RAIL_WIDTH_DESKTOP))
-	side_x := spacing(mobile_device ? 12 : 24)
-	left_pad := u16(safe_left) + side_x
+	pad_top := u16(math.round(view.safe_top + pad_y))
+	pad_bottom := u16(math.round(view.safe_bottom + pad_y))
+	rail_w := scaled(f32(view.mobile ? RAIL_WIDTH_MOBILE : RAIL_WIDTH_DESKTOP))
+	side_x := spacing(view.mobile ? 12 : 24)
+	left_pad := u16(view.safe_left) + side_x
 	if clay.UI(clay.ID("navigation"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(rail_w + safe_left), height = clay.SizingGrow({})},
+			sizing = {
+				width = clay.SizingFixed(rail_w + view.safe_left),
+				height = clay.SizingGrow({}),
+			},
 			layoutDirection = .TopToBottom,
 			padding = {left_pad, side_x, pad_top, pad_bottom},
 			childGap = u16(math.floor(gap)),
@@ -332,9 +335,9 @@ navigation_layout :: proc() {
 				}
 				if !touch_mode &&
 				   (focused || hover) &&
-				   !account_menu &&
-				   !card_menu &&
-				   !settings_open &&
+				   !auth.menu_open &&
+				   !card_menu.open &&
+				   !settings.open &&
 				   !channel_sort_open {
 					if clay.UI(clay.ID("navigation-tooltip", u32(item)))(
 					{

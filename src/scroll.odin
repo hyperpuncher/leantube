@@ -20,12 +20,12 @@ autoscroll: struct {
 library_interactive :: proc() -> bool {
 	return(
 		browsing &&
-		!card_menu &&
-		!settings_open &&
-		!account_menu &&
+		!card_menu.open &&
+		!settings.open &&
+		!auth.menu_open &&
 		!channel_sort_open &&
-		!login_screen &&
-		!search_editing \
+		!auth.login_screen &&
+		!search.editing \
 	)
 }
 
@@ -82,7 +82,7 @@ scroll_animating :: proc() -> bool {return(
 		autoscroll_moving() ||
 		row_scroll_anim.active ||
 		touch.inertia_active ||
-		view_settle_frames > 0 ||
+		view.settle_frames > 0 ||
 		timeline_animating() \
 	)}
 
@@ -115,7 +115,7 @@ apply_autoscroll :: proc(now: u64) {
 	dy := autoscroll.cursor[1] - autoscroll.anchor[1]
 	deadzone := scaled(AUTOSCROLL_DEADZONE)
 	if abs(dy) <= deadzone {return}
-	excess := (abs(dy) - deadzone) / max(ui_scale, 0.25)
+	excess := (abs(dy) - deadzone) / max(view.scale, 0.25)
 	speed := min(scaled(excess * 8.0 + excess * excess * 0.04), scaled(AUTOSCROLL_MAX_SPEED))
 	delta := (dy > 0 ? -speed : speed) * dt
 	pos^ = clamp(pos^ + delta, -limit, 0)
@@ -148,7 +148,7 @@ render_autoscroll_indicator :: proc(renderer: ^sdl.Renderer) -> bool {
 reveal_selected_video :: proc(animate := false) -> bool {
 	scroll := clay.GetScrollContainerData(clay.ID("library-scroll"))
 	if !scroll.found || scroll.scrollPosition == nil {return false}
-	row := selected / grid_columns
+	row := selected / view.grid_columns
 	if row >= len(row_heights) {return false}
 	metrics := grid_metrics()
 	top := row_offsets[row]

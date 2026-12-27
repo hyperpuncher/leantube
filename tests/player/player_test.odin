@@ -38,8 +38,11 @@ fake_open, fake_close, fake_play, fake_pause, fake_eos, fake_seeks: int
 fake_async_seek: bool
 fake_full, fake_seek_failure, fake_rate_audio, fake_controls_visible: bool
 fake_target_ms: i64
-signed_in: bool
-account_revision, playback: u32
+auth: struct {
+	signed_in: bool,
+	revision:  u32,
+}
+playback: u32
 fake_history_positions: [dynamic]f64
 
 queue_watch_history :: proc(_: string, _: f64, position: f64, _: u32, _: u32, _: bool) -> bool {
@@ -122,7 +125,7 @@ opening_a_card_starts_at_its_resume_position :: proc(t: ^testing.T) {
 initial_load_keeps_resume_or_explicit_time_and_applies_sponsorblock :: proc(t: ^testing.T) {
 	append(&catalog.videos, model.Video{duration_ms = 600000, watched_percent = 35})
 	selected = 0
-	signed_in = false
+	auth.signed_in = false
 	defer model.catalog_destroy(&catalog)
 	for fixture in ([]struct {
 			position, expected: f64,
@@ -149,7 +152,7 @@ prepare_player :: proc(end: f64) {
 	player_recoveries, player_recovery_at = 0, 0
 	fake_full, fake_seek_failure, fake_rate_audio = false, false, false
 	fake_controls_visible = true
-	signed_in = false
+	auth.signed_in = false
 	player_api, player_status = nil, nil
 	player_reader = new(reader.Session)
 	for &t in player_reader.tracks {
@@ -182,8 +185,8 @@ history_reports_presented_positions_and_does_not_record_paused_seeks :: proc(t: 
 		model.Video{id = strings.clone("C5WDBA2i9nE")},
 	)
 	defer model.catalog_destroy(&catalog)
-	signed_in = true
-	account_revision = 1
+	auth.signed_in = true
+	auth.revision = 1
 	player_history = {
 		id                = strings.clone("C5WDBA2i9nE"),
 		account           = 1,
@@ -191,7 +194,8 @@ history_reports_presented_positions_and_does_not_record_paused_seeks :: proc(t: 
 		position          = -1,
 		reported_position = -1,
 	}
-	defer {stop_playback(); signed_in = false; account_revision = 0; delete(fake_history_positions)
+	defer {stop_playback(); auth.signed_in = false; auth.revision = 0
+		delete(fake_history_positions)
 		fake_history_positions = nil}
 	poll_player()
 	testing.expect_value(t, len(fake_history_positions), 0)

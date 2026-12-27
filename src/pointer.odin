@@ -82,35 +82,35 @@ pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 	clear_pointer_press()
 	clay.SetPointerState(point, true)
 	dirty = true
-	if login_screen {
+	if auth.login_screen {
 		pointer_press = point
 		return
 	}
 	if !browsing {show_player_controls()}
 	if browsing {
-		if card_menu {
+		if card_menu.open {
 			if !clay.PointerOver(clay.ID("card-menu")) {dismiss_card_menu(); return}
 			pointer_press = point
 			card_menu_pointer(false)
 			return
 		}
-		if settings_open {
+		if settings.open {
 			if !clay.PointerOver(clay.ID("settings-menu")) {close_settings(); return}
 			pointer_press = point
 			settings_pointer(false)
 			return
 		}
-		if account_menu {
+		if auth.menu_open {
 			if !clay.PointerOver(clay.ID("account-menu")) &&
 			   !clay.PointerOver(clay.ID("account")) {
-				account_menu = false
+				auth.menu_open = false
 				return
 			}
 			pointer_press = point
 			controls_pointer(renderer, x, y, true, false)
 			return
 		}
-		if search_editing {
+		if search.editing {
 			search_controls_press(renderer, point)
 			return
 		}
@@ -126,7 +126,7 @@ pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 		}
 		if POINTER_CARD_HOLD {
 			first, last := visible_rows()
-			for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
+			for i in first * view.grid_columns ..< min(last * view.grid_columns, len(catalog.videos)) {
 				video := catalog.videos[i]
 				if clay.PointerOver(clay.ID("watch-later", u32(i))) ||
 				   clay.PointerOver(clay.ID("card-avatar", u32(i))) {break}
@@ -200,7 +200,7 @@ controls_pointer :: proc(
 	if !sdl.RenderCoordinatesFromWindow(renderer, x, y, &point[0], &point[1]) {return}
 	clay.SetPointerState(point, down)
 	dirty = true
-	if login_screen {
+	if auth.login_screen {
 		if activate {
 			if pointer_hit(clay.ID("login-search")) {
 				leave_login(sdl.GetRenderWindow(renderer))
@@ -216,39 +216,39 @@ controls_pointer :: proc(
 		   !clay.PointerOver(clay.ID("video", u32(card_press.index))) {
 			card_press.active = false
 		}
-		if card_menu {card_menu_pointer(activate); return}
-		if settings_open {settings_pointer(activate); return}
-		if account_menu {
+		if card_menu.open {card_menu_pointer(activate); return}
+		if settings.open {settings_pointer(activate); return}
+		if auth.menu_open {
 			if pointer_hit(clay.ID("account")) || pointer_hit(clay.ID("account-close")) {
-				if activate {account_menu = false; dirty = true}
+				if activate {auth.menu_open = false; dirty = true}
 				return
 			}
-			for _, i in auth_accounts {
+			for _, i in auth.accounts {
 				if pointer_hit(clay.ID("account-row", u32(i))) {
-					account_menu_selected = i
+					auth.menu_selected = i
 					if activate {activate_account(i)}
 					return
 				}
 			}
 			if pointer_hit(clay.ID("add-account")) {
-				account_menu_selected = len(auth_accounts)
-				if activate {account_menu = false; start_login(true)}
+				auth.menu_selected = len(auth.accounts)
+				if activate {auth.menu_open = false; start_login(true)}
 				return
 			}
 			if pointer_hit(clay.ID("sign-out")) {
-				account_menu_selected = len(auth_accounts) + int(len(auth_accounts) < MAX_ACCOUNTS)
+				auth.menu_selected = len(auth.accounts) + int(len(auth.accounts) < MAX_ACCOUNTS)
 				if activate {sign_out()}
 				return
 			}
 			if activate &&
 			   pointer_outside(clay.ID("account-menu")) &&
 			   pointer_outside(clay.ID("account")) {
-				account_menu = false
+				auth.menu_open = false
 				dirty = true
 			}
 			return
 		}
-		if search_editing {
+		if search.editing {
 			search_controls_pointer(renderer, point, activate)
 			return
 		}
@@ -268,7 +268,7 @@ controls_pointer :: proc(
 		}
 		if channel_pointer(activate) {return}
 		first, last := visible_rows()
-		for i in first * grid_columns ..< min(last * grid_columns, len(catalog.videos)) {
+		for i in first * view.grid_columns ..< min(last * view.grid_columns, len(catalog.videos)) {
 			video := catalog.videos[i]
 			wl_id := clay.ID("watch-later", u32(i))
 			av_id := clay.ID("card-avatar", u32(i))
@@ -278,7 +278,7 @@ controls_pointer :: proc(
 				selected = i
 				rail_focus, channel_focus = false, false
 				if activate {
-					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
+					if search.editing {finish_search_input(sdl.GetRenderWindow(renderer))}
 					toggle_watch_later(video.id)
 				}
 				return
@@ -295,10 +295,10 @@ controls_pointer :: proc(
 				rail_focus = false
 				channel_focus = false
 				if right_click {
-					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
+					if search.editing {finish_search_input(sdl.GetRenderWindow(renderer))}
 					if !model.video_is_channel(video) {open_card_menu()}
 				} else if activate {
-					if search_editing {finish_search_input(sdl.GetRenderWindow(renderer))}
+					if search.editing {finish_search_input(sdl.GetRenderWindow(renderer))}
 					if !POINTER_CARD_HOLD || immediate_card || model.video_is_channel(video) {
 						open_selected()
 					} else {

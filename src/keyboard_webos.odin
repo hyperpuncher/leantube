@@ -84,13 +84,13 @@ start_text_input :: proc(window: ^sdl.Window) -> bool {
 }
 update_text_input :: proc() {
 	if !keyboard_active {return}
-	text, err := strings.to_cstring(&search_text)
+	text, err := strings.to_cstring(&search.text)
 	if err != nil {return}
 	text_model_set_surrounding_text(
 		keyboard_model,
 		text,
-		u32(search_editor.selection[0]),
-		u32(search_editor.selection[1]),
+		u32(search.editor.selection[0]),
+		u32(search.editor.selection[1]),
 	)
 	wl_display_flush(window_display)
 }
@@ -152,13 +152,13 @@ keyboard_leave :: proc "c" (data, model: rawptr) {
 	keyboard_active = false
 	wl_proxy_destroy(model)
 	keyboard_model = nil
-	if was_active && search_editing {finish_search_input(text_input_window)}
+	if was_active && search.editing {finish_search_input(text_input_window)}
 }
 keyboard_panel_state :: proc "c" (data, model: rawptr, state: u32) {
 	context = runtime.default_context()
 	if state == 0 && keyboard_active && model == keyboard_model {
 		hide_keyboard()
-		if search_editing {finish_search_input(text_input_window)}
+		if search.editing {finish_search_input(text_input_window)}
 	}
 }
 

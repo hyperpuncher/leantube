@@ -105,7 +105,6 @@ hdr_unsupported: bool
 catalog_revision: int
 
 sponsor_segments: [dynamic]sb.Segment
-account_revision: u32
 
 free_network_request :: proc(request: ^Network_Request) {
 	delete(request.text)

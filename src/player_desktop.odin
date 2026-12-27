@@ -126,10 +126,10 @@ load_video :: proc(
 				selected >= 0 && selected < len(catalog.videos) ? catalog.videos[selected].id : ""
 			delete(desktop_history.id)
 			desktop_history = {}
-			if signed_in && video_id != "" {
+			if auth.signed_in && video_id != "" {
 				desktop_history = {
 					id                = strings.clone(video_id),
-					account           = account_revision,
+					account           = auth.revision,
 					playback          = playback,
 					start             = max(0, position_ms / 1000),
 					position          = -1,
@@ -201,7 +201,11 @@ load_video :: proc(
 				resolve_selected(resume_ms, was_paused)
 				return
 			}
-			if signed_in && video_id != "" && err_msg == "" && !stream_rejected && final_ms >= 0 {
+			if auth.signed_in &&
+			   video_id != "" &&
+			   err_msg == "" &&
+			   !stream_rejected &&
+			   final_ms >= 0 {
 				desktop_history.position = final_ms / 1000
 				report_desktop_history(finished)
 			}

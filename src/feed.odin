@@ -228,7 +228,7 @@ apply_catalog :: proc(result: ^Network_Result) {
 	if !result.append {
 		stop_row_scroll()
 		library_focus_pending = true
-		if signed_in && catalog.channel.id != "" && catalog.channel.subscribed == .Unknown {
+		if auth.signed_in && catalog.channel.id != "" && catalog.channel.subscribed == .Unknown {
 			request_channel_subscription()
 		}
 	}

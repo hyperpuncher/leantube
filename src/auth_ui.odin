@@ -7,21 +7,6 @@ import "core:strings"
 import "core:unicode/utf8"
 import sdl "vendor:sdl3"
 
-signed_in: bool
-login_screen: bool
-login_code: string
-login_url: string
-login_message: string
-login_interval_ms: u64 = 5000
-login_next_poll: u64
-login_waiting: bool
-login_add_account: bool
-login_retry_selected: bool
-login_qr: ^sdl.Texture
-account_menu: bool
-account_menu_selected: int
-account_avatars: [MAX_ACCOUNTS]^sdl.Texture
-
 account_initial :: proc() -> string {
 	token := current_auth()
 	if token == nil {return "?"}
@@ -29,88 +14,88 @@ account_initial :: proc() -> string {
 }
 
 close_account_avatars :: proc() {
-	for texture in account_avatars {if texture != nil {sdl.DestroyTexture(texture)}}
-	account_avatars = {}
+	for texture in auth.avatars {if texture != nil {sdl.DestroyTexture(texture)}}
+	auth.avatars = {}
 }
 
 set_account_avatar :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface, url: string) {
 	if surface == nil || url == "" {return}
 	// Match by URL, not the active account or an index saved before sign-out.
-	for token, i in auth_accounts {
+	for token, i in auth.accounts {
 		if token.avatar_url != url {continue}
 		texture := upload_surface(renderer, surface)
 		if texture == nil {continue}
-		if previous := account_avatars[i]; previous != nil {sdl.DestroyTexture(previous)}
-		account_avatars[i] = texture
+		if previous := auth.avatars[i]; previous != nil {sdl.DestroyTexture(previous)}
+		auth.avatars[i] = texture
 	}
 }
 
 start_login :: proc(add := false) {
-	if login_screen || (signed_in && !add) {return}
-	login_add_account = add
-	login_retry_selected = false
-	login_screen = true
-	login_waiting = true
-	login_next_poll = 0
-	delete(login_message)
-	login_message = strings.clone("Getting your sign-in code…")
+	if auth.login_screen || (auth.signed_in && !add) {return}
+	auth.login_add_account = add
+	auth.login_retry_selected = false
+	auth.login_screen = true
+	auth.login_waiting = true
+	auth.login_next_poll = 0
+	delete(auth.login_message)
+	auth.login_message = strings.clone("Getting your sign-in code…")
 	dirty = true
 	if !submit_network({kind = .Login_Start}) {
-		login_waiting = false
-		delete(login_message)
-		login_message = strings.clone("Could not get a sign-in code. Try again.")
+		auth.login_waiting = false
+		delete(auth.login_message)
+		auth.login_message = strings.clone("Could not get a sign-in code. Try again.")
 	}
 }
 
 poll_login_tick :: proc() {
-	if !login_screen || login_waiting || login_next_poll == 0 {return}
-	if sdl.GetTicks() < login_next_poll {return}
-	login_waiting = true
+	if !auth.login_screen || auth.login_waiting || auth.login_next_poll == 0 {return}
+	if sdl.GetTicks() < auth.login_next_poll {return}
+	auth.login_waiting = true
 	if !submit_network({kind = .Login_Poll}) {
-		login_waiting = false
-		login_next_poll = sdl.GetTicks() + login_interval_ms
+		auth.login_waiting = false
+		auth.login_next_poll = sdl.GetTicks() + auth.login_interval_ms
 	}
 }
 
 open_login_screen :: proc(code, url: string, interval: int) {
-	login_screen = true
-	login_waiting = false
-	delete(login_code); login_code = strings.clone(code)
-	delete(login_url); login_url = strings.clone(url)
-	login_interval_ms = u64(max(interval, 1)) * 1000
-	login_next_poll = sdl.GetTicks() + login_interval_ms
-	delete(login_message)
-	login_message = strings.clone("Waiting for approval…")
-	if login_qr != nil {sdl.DestroyTexture(login_qr); login_qr = nil}
+	auth.login_screen = true
+	auth.login_waiting = false
+	delete(auth.login_code); auth.login_code = strings.clone(code)
+	delete(auth.login_url); auth.login_url = strings.clone(url)
+	auth.login_interval_ms = u64(max(interval, 1)) * 1000
+	auth.login_next_poll = sdl.GetTicks() + auth.login_interval_ms
+	delete(auth.login_message)
+	auth.login_message = strings.clone("Waiting for approval…")
+	if auth.login_qr != nil {sdl.DestroyTexture(auth.login_qr); auth.login_qr = nil}
 	dirty = true
 }
 
 close_login_screen :: proc() {
-	if login_qr != nil {sdl.DestroyTexture(login_qr); login_qr = nil}
-	delete(login_code); login_code = ""
-	delete(login_url); login_url = ""
-	delete(login_message); login_message = ""
-	login_screen = false
-	login_waiting = false
-	login_next_poll = 0
+	if auth.login_qr != nil {sdl.DestroyTexture(auth.login_qr); auth.login_qr = nil}
+	delete(auth.login_code); auth.login_code = ""
+	delete(auth.login_url); auth.login_url = ""
+	delete(auth.login_message); auth.login_message = ""
+	auth.login_screen = false
+	auth.login_waiting = false
+	auth.login_next_poll = 0
 	dirty = true
 }
 
 use_current_account :: proc() {
 	clear_browse_history()
-	account_menu = false
+	auth.menu_open = false
 	token := current_auth()
-	signed_in = token != nil
-	account_revision += 1
+	auth.signed_in = token != nil
+	auth.revision += 1
 	_ = submit_network(
 		{
 			kind = .Use_Account,
-			account = account_revision,
-			auth_token = signed_in ? clone_auth_token(token^) : Auth_Token{},
+			account = auth.revision,
+			auth_token = auth.signed_in ? clone_auth_token(token^) : Auth_Token{},
 		},
 	)
-	for saved, i in auth_accounts {
-		if i == auth_active || saved.avatar_url == "" || account_avatars[i] != nil {continue}
+	for saved, i in auth.accounts {
+		if i == auth.active || saved.avatar_url == "" || auth.avatars[i] != nil {continue}
 		_ = submit_network({kind = .Account_Avatar, text = strings.clone(saved.avatar_url)})
 	}
 	dirty = true
@@ -120,7 +105,7 @@ sign_out :: proc() {
 	close_account_avatars()
 	clear_auth()
 	use_current_account()
-	if !signed_in {
+	if !auth.signed_in {
 		start_login()
 		return
 	}
@@ -128,8 +113,8 @@ sign_out :: proc() {
 }
 
 activate_account :: proc(index: int) {
-	if index < 0 || index >= len(auth_accounts) {return}
-	auth_active = index
+	if index < 0 || index >= len(auth.accounts) {return}
+	auth.active = index
 	use_current_account()
 	_ = save_auth()
 	reload_feed()
@@ -145,12 +130,12 @@ account_initial_name :: proc(name: string) -> string {
 }
 
 ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
-	if login_qr != nil {return true}
-	if login_code == "" || login_url == "" {return false}
+	if auth.login_qr != nil {return true}
+	if auth.login_code == "" || auth.login_url == "" {return false}
 	payload := fmt.tprintf(
-		strings.contains(login_url, "?") ? "%s&user_code=%s" : "%s?user_code=%s",
-		login_url,
-		login_code,
+		strings.contains(auth.login_url, "?") ? "%s&user_code=%s" : "%s?user_code=%s",
+		auth.login_url,
+		auth.login_code,
 	)
 	code, temp: [qr.BUFFER_LEN_MAX]u8
 	if !qr.encode_text(payload, temp[:], code[:], .Medium) {return false}
@@ -167,24 +152,24 @@ ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
 	)
 	if surface == nil {return false}
 	defer sdl.DestroySurface(surface)
-	login_qr = sdl.CreateTextureFromSurface(renderer, surface)
-	if login_qr == nil {return false}
-	_ = sdl.SetTextureScaleMode(login_qr, .NEAREST)
+	auth.login_qr = sdl.CreateTextureFromSurface(renderer, surface)
+	if auth.login_qr == nil {return false}
+	_ = sdl.SetTextureScaleMode(auth.login_qr, .NEAREST)
 	return true
 }
 
 // Back and the secondary action return to search for a signed-out user.
 leave_login :: proc(window: ^sdl.Window) {
 	close_login_screen()
-	if !signed_in {edit_search(window)}
+	if !auth.signed_in {edit_search(window)}
 }
 
 login_failed :: proc() -> bool {
-	return !login_waiting && login_next_poll == 0
+	return !auth.login_waiting && auth.login_next_poll == 0
 }
 
 retry_login :: proc() {
-	add := login_add_account
+	add := auth.login_add_account
 	close_login_screen()
 	start_login(add)
 }
@@ -193,7 +178,7 @@ login_layout :: proc() {
 	portrait := mobile_portrait()
 	pad := u16(portrait ? 20 : 48)
 	width := min(scaled(1200), safe_width() - scaled(portrait ? 40 : 128))
-	stacked := view_width < scaled(1000)
+	stacked := view.width < scaled(1000)
 	qr_size := scaled(stacked ? 256 : 400)
 	if clay.UI(clay.ID("login-root"))(
 	{
@@ -224,7 +209,7 @@ login_layout :: proc() {
 			},
 			) {
 				label(
-					login_add_account ? "Add your account" : "Sign in to YouTube",
+					auth.login_add_account ? "Add your account" : "Sign in to YouTube",
 					.Title,
 					wrap = .Words,
 				)
@@ -253,11 +238,11 @@ login_layout :: proc() {
 							sizing = {height = clay.SizingFixed(scaled(64))},
 							padding = clay.PaddingAll(1),
 						},
-						backgroundColor = login_code != "" ? COLOR_BORDER : clay.Color{},
+						backgroundColor = auth.login_code != "" ? COLOR_BORDER : clay.Color{},
 						cornerRadius = clay.CornerRadiusAll(scaled(14)),
 					},
 					) {
-						if login_code != "" {
+						if auth.login_code != "" {
 							if clay.UI()(
 							{
 								layout = {
@@ -268,7 +253,7 @@ login_layout :: proc() {
 								backgroundColor = COLOR_SURFACE,
 								cornerRadius = clay.CornerRadiusAll(max(0, scaled(14) - 1)),
 							},
-							) {label(login_code, .Heading)}
+							) {label(auth.login_code, .Heading)}
 						}
 					}
 				}
@@ -283,16 +268,16 @@ login_layout :: proc() {
 				) {
 					login_action(
 						"login-search",
-						signed_in ? "Cancel" : "Search without signing in",
-						!login_retry_selected,
+						auth.signed_in ? "Cancel" : "Search without signing in",
+						!auth.login_retry_selected,
 					)
 					if login_failed() {
-						login_action("login-retry", "Try again", login_retry_selected)
+						login_action("login-retry", "Try again", auth.login_retry_selected)
 					}
 				}
 				if !touch_mode {
 					label(
-						signed_in ? "Press Back to cancel" : "Press Back to search without an account",
+						auth.signed_in ? "Press Back to cancel" : "Press Back to search without an account",
 						.Caption,
 						COLOR_MUTED,
 					)
@@ -318,11 +303,11 @@ login_layout :: proc() {
 						childAlignment = {x = .Center, y = .Center},
 						padding = clay.PaddingAll(spacing(16)),
 					},
-					backgroundColor = login_qr != nil ? clay.Color{255, 255, 255, 255} : COLOR_SURFACE,
+					backgroundColor = auth.login_qr != nil ? clay.Color{255, 255, 255, 255} : COLOR_SURFACE,
 					cornerRadius = clay.CornerRadiusAll(scaled(24)),
 				},
 				) {
-					if login_qr != nil {
+					if auth.login_qr != nil {
 						if clay.UI(clay.ID("login-qr"))(
 						{
 							layout = {
@@ -331,7 +316,7 @@ login_layout :: proc() {
 									height = clay.SizingFixed(qr_size - scaled(32)),
 								},
 							},
-							image = {imageData = rawptr(login_qr)},
+							image = {imageData = rawptr(auth.login_qr)},
 						},
 						) {}
 					} else if !login_failed() {
@@ -350,8 +335,8 @@ login_layout :: proc() {
 					},
 				},
 				) {
-					if login_code != "" && !login_failed() {icon(.Spinner, 24)}
-					label(login_message, .Caption, COLOR_MUTED, .Words)
+					if auth.login_code != "" && !login_failed() {icon(.Spinner, 24)}
+					label(auth.login_message, .Caption, COLOR_MUTED, .Words)
 				}
 			}
 		}
@@ -377,19 +362,19 @@ account_button :: proc(compact: bool = false, size: f32 = 56) {
 	color := pointer_hovered(clay.ID("account")) ? COLOR_HOVER : COLOR_SURFACE
 	diameter := scaled(size)
 	radius := diameter / 2
-	width := signed_in || compact ? diameter : scaled(168)
+	width := auth.signed_in || compact ? diameter : scaled(168)
 	if clay.UI(clay.ID("account"))(
 	{
 		layout = {
 			sizing = {width = clay.SizingFixed(width), height = clay.SizingFixed(diameter)},
 			childAlignment = {x = .Center, y = .Center},
 		},
-		backgroundColor = signed_in ? clay.Color{} : color,
+		backgroundColor = auth.signed_in ? clay.Color{} : color,
 		cornerRadius = clay.CornerRadiusAll(radius),
 	},
 	) {
-		if signed_in {
-			avatar := current_auth() != nil ? account_avatars[auth_active] : nil
+		if auth.signed_in {
+			avatar := current_auth() != nil ? auth.avatars[auth.active] : nil
 			if avatar != nil {
 				if clay.UI(clay.ID("account-avatar"))(
 				{
@@ -479,9 +464,9 @@ account_menu_layout :: proc() {
 				}
 				modal_close_button(clay.ID("account-close"))
 			}
-			for token, i in auth_accounts {
-				selected := i == auth_active
-				avatar := account_avatars[i]
+			for token, i in auth.accounts {
+				selected := i == auth.active
+				avatar := auth.avatars[i]
 				if clay.UI(clay.ID("account-row", u32(i)))(
 				{
 					layout = {
@@ -493,7 +478,7 @@ account_menu_layout :: proc() {
 						childAlignment = {y = .Center},
 						padding = clay.PaddingAll(spacing(12)),
 					},
-					backgroundColor = ((!touch_mode && account_menu_selected == i) || pointer_hovered(clay.ID("account-row", u32(i)))) ? COLOR_HOVER : COLOR_SURFACE,
+					backgroundColor = ((!touch_mode && auth.menu_selected == i) || pointer_hovered(clay.ID("account-row", u32(i)))) ? COLOR_HOVER : COLOR_SURFACE,
 					cornerRadius = clay.CornerRadiusAll(scaled(10)),
 				},
 				) {
@@ -544,7 +529,7 @@ account_menu_layout :: proc() {
 				backgroundColor = COLOR_HOVER,
 			},
 			) {}
-			if len(auth_accounts) < MAX_ACCOUNTS {
+			if len(auth.accounts) < MAX_ACCOUNTS {
 				if clay.UI(clay.ID("add-account"))(
 				{
 					layout = {
@@ -555,7 +540,7 @@ account_menu_layout :: proc() {
 						childAlignment = {y = .Center},
 						padding = padding(16, 16, 8, 8),
 					},
-					backgroundColor = ((!touch_mode && account_menu_selected == len(auth_accounts)) || pointer_hovered(clay.ID("add-account"))) ? COLOR_HOVER : COLOR_SURFACE,
+					backgroundColor = ((!touch_mode && auth.menu_selected == len(auth.accounts)) || pointer_hovered(clay.ID("add-account"))) ? COLOR_HOVER : COLOR_SURFACE,
 					cornerRadius = clay.CornerRadiusAll(scaled(10)),
 				},
 				) {label("Add account", .Small)}
@@ -567,7 +552,7 @@ account_menu_layout :: proc() {
 					childAlignment = {y = .Center},
 					padding = padding(16, 16, 8, 8),
 				},
-				backgroundColor = ((!touch_mode && account_menu_selected == len(auth_accounts) + int(len(auth_accounts) < MAX_ACCOUNTS)) || pointer_hovered(clay.ID("sign-out"))) ? COLOR_HOVER : COLOR_SURFACE,
+				backgroundColor = ((!touch_mode && auth.menu_selected == len(auth.accounts) + int(len(auth.accounts) < MAX_ACCOUNTS)) || pointer_hovered(clay.ID("sign-out"))) ? COLOR_HOVER : COLOR_SURFACE,
 				cornerRadius = clay.CornerRadiusAll(scaled(10)),
 			},
 			) {label("Sign out", .Small, COLOR_MUTED)}
@@ -582,7 +567,7 @@ apply_auth_result :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 		set_account_avatar(renderer, result.surface, result.image_source)
 		dirty = true
 	case .Account:
-		if result.account != account_revision {return}
+		if result.account != auth.revision {return}
 		if token := current_auth(); token != nil {
 			free_auth_token(token)
 			token^ = result.auth_token
@@ -592,37 +577,37 @@ apply_auth_result :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
 		}
 		dirty = true
 	case .Login_Code:
-		if !login_screen {return}
+		if !auth.login_screen {return}
 		open_login_screen(result.login_code, result.login_url, result.login_interval)
 	case .Login_Waiting:
-		if !login_screen {return}
-		login_waiting = false
-		login_interval_ms = u64(max(result.login_interval, 1)) * 1000
-		login_next_poll = sdl.GetTicks() + login_interval_ms
+		if !auth.login_screen {return}
+		auth.login_waiting = false
+		auth.login_interval_ms = u64(max(result.login_interval, 1)) * 1000
+		auth.login_next_poll = sdl.GetTicks() + auth.login_interval_ms
 		dirty = true
 	case .Login_Authorized:
-		if !login_screen {return}
-		login_waiting = false
-		if len(auth_accounts) < MAX_ACCOUNTS {
-			append(&auth_accounts, result.auth_token)
+		if !auth.login_screen {return}
+		auth.login_waiting = false
+		if len(auth.accounts) < MAX_ACCOUNTS {
+			append(&auth.accounts, result.auth_token)
 			result.auth_token = {}
-			auth_active = len(auth_accounts) - 1
+			auth.active = len(auth.accounts) - 1
 			_ = save_auth()
 		}
 		use_current_account()
-		login_add_account = false
+		auth.login_add_account = false
 		close_login_screen()
 		start_default_section()
 		dirty = true
 	case .Login_Error:
-		if !login_screen {return}
-		login_waiting = false
-		login_next_poll = 0
-		delete(login_code); login_code = ""
-		if login_qr != nil {sdl.DestroyTexture(login_qr); login_qr = nil}
+		if !auth.login_screen {return}
+		auth.login_waiting = false
+		auth.login_next_poll = 0
+		delete(auth.login_code); auth.login_code = ""
+		if auth.login_qr != nil {sdl.DestroyTexture(auth.login_qr); auth.login_qr = nil}
 		if result.login_message != "" {
-			delete(login_message)
-			login_message = strings.clone(result.login_message)
+			delete(auth.login_message)
+			auth.login_message = strings.clone(result.login_message)
 		}
 		dirty = true
 	}

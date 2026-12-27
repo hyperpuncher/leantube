@@ -101,10 +101,10 @@ config_recovers_from_partial_duplicate_and_all_hidden_files :: proc(t: ^testing.
 
 @(test)
 config_enforces_mobile_feed_section_limit :: proc(t: ^testing.T) {
-	old_config, old_mobile := app_config, mobile_device
-	defer {app_config = old_config; mobile_device = old_mobile}
+	old_config, old_mobile := app_config, view.mobile
+	defer {app_config = old_config; view.mobile = old_mobile}
 	reset_config()
-	mobile_device = true
+	view.mobile = true
 	config_enforce_mobile_limit()
 
 	testing.expect_value(t, config_visible_feed_section_count(), MOBILE_MAX_SECTIONS)

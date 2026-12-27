@@ -8,8 +8,8 @@ import "core:sync/chan"
 import sdl "vendor:sdl3"
 
 check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
-	saved_signed_in, saved_notice := signed_in, notice
-	signed_in = true
+	saved_signed_in, saved_notice := auth.signed_in, notice
+	auth.signed_in = true
 	saved_membership := catalog.videos[selected].watch_later
 	catalog.videos[selected].watch_later = .Unknown
 	defer {catalog.videos[selected].watch_later = saved_membership}
@@ -18,7 +18,7 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	defer {
 		stop_network()
 		close_card_menu()
-		signed_in, notice = saved_signed_in, saved_notice
+		auth.signed_in, notice = saved_signed_in, saved_notice
 		clay.SetPointerState({-1, -1}, false)
 		assert(render(renderer))
 	}
@@ -45,7 +45,7 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(mem_ok && membership.kind == .Card_Membership)
 	defer free_network_request(&membership)
 	_, dup_mem := chan.try_recv(network_requests)
-	assert(!dup_mem && card_menu_waiting && !card_menu && browsing && !loaded)
+	assert(!dup_mem && card_menu.waiting && !card_menu.open && browsing && !loaded)
 	mem_result := Network_Result {
 		kind  = .Card_Membership,
 		page  = page,
@@ -61,7 +61,7 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(ok && request.kind == .Card_Action && request.action.target == "WL")
 	defer free_network_request(&request)
 	_, duplicate := chan.try_recv(network_requests)
-	assert(!duplicate && card_menu_waiting && !card_menu && browsing && !loaded)
+	assert(!duplicate && card_menu.waiting && !card_menu.open && browsing && !loaded)
 	// A failed save stays retryable without reloading the feed.
 	chan.send(
 		network_results,
@@ -73,7 +73,7 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		},
 	)
 	poll_network(renderer)
-	assert(!card_menu_waiting && notice != "" && !search_loading)
+	assert(!card_menu.waiting && notice != "" && !search_loading)
 	controls_pointer(renderer, x, y, true, true)
 	retry, retry_ok := chan.try_recv(network_requests)
 	assert(retry_ok)
@@ -85,9 +85,9 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	poll_network(renderer)
 	assert(
 		notice == "" &&
-		card_action_done_until > sdl.GetTicks() &&
-		!card_menu_waiting &&
-		!card_menu &&
+		card_menu.action_done_until > sdl.GetTicks() &&
+		!card_menu.waiting &&
+		!card_menu.open &&
 		browsing &&
 		!loaded &&
 		!search_loading,
@@ -97,8 +97,8 @@ check_watch_later_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		clay.GetElementData(clay.ID("cover", 0)).boundingBox == cover,
 		"saving must not move the grid",
 	)
-	poll_card_press(card_action_done_until)
-	assert(card_action_done_until == 0 && catalog.videos[selected].watch_later == .Present)
+	poll_card_press(card_menu.action_done_until)
+	assert(card_menu.action_done_until == 0 && catalog.videos[selected].watch_later == .Present)
 	snapshot(renderer, surface, "watch-later-reset")
 }
 
@@ -130,10 +130,10 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		box.height > 0 &&
 		box.x >= 0 &&
 		box.y >= 0 &&
-		box.x + box.width <= view_width &&
-		box.y + box.height <= view_height,
+		box.x + box.width <= view.width &&
+		box.y + box.height <= view.height,
 	)
-	last := len(card_menu_actions) - 1
+	last := len(card_menu.actions) - 1
 	for _ in 0 ..< last {key(sdl.K_DOWN)}
 	snapshot(renderer, surface, "card-menu-last")
 	item := clay.GetElementData(clay.ID("card-action", u32(last)))
@@ -142,22 +142,22 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	row, viewport := item.boundingBox, scroll.boundingBox
 	assert(row.height > 0 && row.width > 0 && viewport.height > 0)
 	assert(row.y >= viewport.y && row.y + row.height <= viewport.y + viewport.height)
-	assert(card_menu_selected == last && card_menu)
+	assert(card_menu.selected == last && card_menu.open)
 	key(sdl.K_AC_BACK)
-	assert(!card_menu && browsing, "back must dismiss the popup without closing the library")
+	assert(!card_menu.open && browsing, "back must dismiss the popup without closing the library")
 
 	// A menu action replaces only its icon while pending and after success.
 	network_requests, _ = chan.create(chan.Chan(Network_Request), 1, context.allocator)
 	network_results, _ = chan.create(chan.Chan(Network_Result), 1, context.allocator)
-	saved_signed_in := signed_in
-	signed_in = true
-	defer {stop_network(); signed_in = saved_signed_in}
+	saved_signed_in := auth.signed_in
+	auth.signed_in = true
+	defer {stop_network(); auth.signed_in = saved_signed_in}
 	open_card_menu()
 	assert(render(renderer))
 	box = clay.GetElementData(clay.ID("card-menu")).boundingBox
 	key(sdl.K_RETURN)
 	request, ready := chan.try_recv(network_requests)
-	assert(ready && request.kind == .Card_Action && card_menu_waiting)
+	assert(ready && request.kind == .Card_Action && card_menu.waiting)
 	defer free_network_request(&request)
 	snapshot(renderer, surface, "card-menu-pending")
 	assert(clay.GetElementData(clay.ID("card-menu")).boundingBox == box)
@@ -166,7 +166,7 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		Network_Result{kind = .Card_Action, page = page, index = request.index},
 	)
 	poll_network(renderer)
-	assert(card_menu && !card_menu_waiting && card_action_done_until > sdl.GetTicks())
+	assert(card_menu.open && !card_menu.waiting && card_menu.action_done_until > sdl.GetTicks())
 	snapshot(renderer, surface, "card-menu-saved")
 	assert(clay.GetElementData(clay.ID("card-menu")).boundingBox == box)
 	key(sdl.K_RETURN)
@@ -179,7 +179,7 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	// Unknown membership is read once on opening, then retained with the card.
 	catalog.videos[selected].watch_later = .Unknown
 	open_card_menu()
-	assert(!card_menu && card_menu_pending, "menu must stay hidden until membership resolves")
+	assert(!card_menu.open && card_menu.pending, "menu must stay hidden until membership resolves")
 	membership, requested := chan.try_recv(network_requests)
 	assert(requested && membership.kind == .Card_Membership)
 	defer free_network_request(&membership)
@@ -194,9 +194,9 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	chan.send(network_results, result)
 	poll_network(renderer)
-	assert(card_menu && !card_menu_pending)
+	assert(card_menu.open && !card_menu.pending)
 	assert(catalog.videos[selected].watch_later == .Present)
-	assert(card_menu_actions[0].remove && card_menu_actions[0].label == "Remove from Watch later")
+	assert(card_menu.actions[0].remove && card_menu.actions[0].label == "Remove from Watch later")
 	snapshot(renderer, surface, "card-menu-remove-watch-later")
 	close_card_menu()
 	open_card_menu()
@@ -222,5 +222,5 @@ check_card_menu_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	)
 	controls_pointer(renderer, x, y, true, false)
 	poll_card_press(1000 + CARD_HOLD_MS)
-	assert(!card_press.active && !card_menu, "leaving the card must cancel its hold")
+	assert(!card_press.active && !card_menu.open, "leaving the card must cancel its hold")
 }

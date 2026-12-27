@@ -38,7 +38,7 @@ labels_release :: proc() {
 
 labels_build :: proc(metrics: Grid_Metrics) {
 	width := metrics.text_width
-	if card_labels_scale != ui_scale ||
+	if card_labels_scale != view.scale ||
 	   math.abs(width - card_labels_width) >= 0.5 {labels_release()}
 	first_cover := len(card_labels)
 	resize(&card_labels, len(textures))
@@ -79,19 +79,19 @@ labels_build :: proc(metrics: Grid_Metrics) {
 		}
 	}
 	card_labels_width = width
-	card_labels_scale = ui_scale
+	card_labels_scale = view.scale
 	card_labels_revision = catalog_revision
 	rows_build(metrics)
 }
 
 // Row heights follow their tallest card, so one-line rows do not reserve empty lines.
 rows_build :: proc(metrics: Grid_Metrics) {
-	rows := grid_rows(len(catalog.videos), grid_columns)
+	rows := grid_rows(len(catalog.videos), view.grid_columns)
 	clear(&row_offsets)
 	clear(&row_heights)
 	resize(&row_heights, rows)
 	for video, index in catalog.videos {
-		row := index / grid_columns
+		row := index / view.grid_columns
 		row_heights[row] = max(row_heights[row], card_height(metrics, card_shape(video)))
 	}
 	resize(&row_offsets, rows + 1)
@@ -102,9 +102,9 @@ rows_build :: proc(metrics: Grid_Metrics) {
 	}
 	row_offsets[rows] = max(0, cursor - metrics.gap)
 	row_revision = catalog_revision
-	row_columns = grid_columns
+	row_columns = view.grid_columns
 	row_width = metrics.card_width
-	row_scale = ui_scale
+	row_scale = view.scale
 }
 
 // What a card draws below the cover. Row heights and the card itself share it.
@@ -138,8 +138,8 @@ grid_rows_ready :: proc(metrics: Grid_Metrics) -> bool {
 	leading_ok := len(row_offsets) == 0 || math.abs(row_offsets[0] - metrics.leading) < 0.5
 	return(
 		row_revision == catalog_revision &&
-		row_columns == grid_columns &&
-		row_scale == ui_scale &&
+		row_columns == view.grid_columns &&
+		row_scale == view.scale &&
 		leading_ok &&
 		math.abs(row_width - metrics.card_width) < 0.5 \
 	)
@@ -149,7 +149,7 @@ grid_rows_ready :: proc(metrics: Grid_Metrics) -> bool {
 grid_labels :: proc(metrics: Grid_Metrics) {
 	if len(catalog.videos) == 0 {labels_release(); return}
 	if card_labels_revision == catalog_revision &&
-	   card_labels_scale == ui_scale &&
+	   card_labels_scale == view.scale &&
 	   math.abs(metrics.text_width - card_labels_width) < 0.5 {return}
 	labels_build(metrics)
 }
@@ -173,7 +173,7 @@ visible_rows :: proc() -> (first, last: int) {
 	}
 	// Before the first layout, overestimate from the display instead of
 	// laying out every row or leaving the lower viewport empty.
-	if height <= 0 {height = view_height}
+	if height <= 0 {height = view.height}
 	first = max(0, row_at(top) - 1)
 	last = min(rows, row_at(top + height) + 1)
 	return
@@ -200,8 +200,8 @@ grid_layout :: proc() {
 	portrait := mobile_portrait()
 	left_m, right_m := grid_content_margins()
 	content_pad := clay.Padding {
-		left  = (portrait ? u16(safe_left) : 0) + spacing(left_m),
-		right = u16(safe_right) + spacing(right_m),
+		left  = (portrait ? u16(view.safe_left) : 0) + spacing(left_m),
+		right = u16(view.safe_right) + spacing(right_m),
 	}
 	if clay.UI(clay.ID("grid-root"))(
 	{
@@ -256,8 +256,8 @@ grid_layout :: proc() {
 						},
 					},
 					) {
-						for column in 0 ..< grid_columns {
-							index := row * grid_columns + column
+						for column in 0 ..< view.grid_columns {
+							index := row * view.grid_columns + column
 							if index < len(catalog.videos) {
 								video_card(index, metrics)
 							} else if clay.UI()(
@@ -274,10 +274,10 @@ grid_layout :: proc() {
 		}
 		if portrait {mobile_bottom_bar()}
 		if channel_sort_open {channel_sort_menu_layout()}
-		if search_editing {search_layout()}
-		if account_menu {account_menu_layout()}
-		if settings_open {settings_layout()}
-		if card_menu {card_menu_layout()}
+		if search.editing {search_layout()}
+		if auth.menu_open {account_menu_layout()}
+		if settings.open {settings_layout()}
+		if card_menu.open {card_menu_layout()}
 	}
 }
 
@@ -300,8 +300,8 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 		index == selected &&
 		!rail_focus &&
 		!channel_focus &&
-		!search_editing &&
-		(!touch_mode || card_menu)
+		!search.editing &&
+		(!touch_mode || card_menu.open)
 	muted := focused ? COLOR_HOVER : COLOR_MUTED
 	if shape.is_channel {
 		channel_card(index, metrics, title, meta, focused, muted)
@@ -360,8 +360,8 @@ video_card :: proc(index: int, metrics: Grid_Metrics) {
 				},
 				) {
 					glyph: Icon = video.watch_later == .Present ? .Watch_Later_Saved : .Watch_Later
-					if video.cover_index == card_action_cover && !card_menu_pending {
-						if card_menu_waiting {glyph = .Spinner} else if card_action_done_until > sdl.GetTicks() {glyph = .Check}
+					if video.cover_index == card_menu.action_cover && !card_menu.pending {
+						if card_menu.waiting {glyph = .Spinner} else if card_menu.action_done_until > sdl.GetTicks() {glyph = .Check}
 					}
 					icon(glyph, 40)
 				}

@@ -8,17 +8,17 @@ import sdl "vendor:sdl3"
 remote_moves_between_rail_and_cards_without_changing_the_selected_card :: proc(t: ^testing.T) {
 	old_running := running
 	running = true
-	old_selected, old_columns := selected, grid_columns
+	old_selected, old_columns := selected, view.grid_columns
 	old_focus, old_cursor, old_active := rail_focus, rail_cursor, rail_active
 	old_config := app_config
 	defer {
 		running = old_running
-		selected, grid_columns = old_selected, old_columns
+		selected, view.grid_columns = old_selected, old_columns
 		rail_focus, rail_cursor, rail_active = old_focus, old_cursor, old_active
 		app_config = old_config
 	}
 	reset_config()
-	grid_columns = 3
+	view.grid_columns = 3
 	selected = 4
 	rail_focus = false
 	rail_active = .Search
@@ -46,11 +46,11 @@ remote_moves_between_rail_and_cards_without_changing_the_selected_card :: proc(t
 
 @(test)
 remote_navigation_respects_reordered_and_hidden_sections :: proc(t: ^testing.T) {
-	old_selected, old_columns := selected, grid_columns
+	old_selected, old_columns := selected, view.grid_columns
 	old_focus, old_cursor, old_active := rail_focus, rail_cursor, rail_active
 	old_config := app_config
 	defer {
-		selected, grid_columns = old_selected, old_columns
+		selected, view.grid_columns = old_selected, old_columns
 		rail_focus, rail_cursor, rail_active = old_focus, old_cursor, old_active
 		app_config = old_config
 	}
@@ -65,7 +65,7 @@ remote_navigation_respects_reordered_and_hidden_sections :: proc(t: ^testing.T) 
 	app_config.sections[6] = {.Playlists, false}
 	app_config.sections[7] = {.Liked, false}
 
-	grid_columns = 3
+	view.grid_columns = 3
 	selected = 0
 	rail_focus = true
 	rail_cursor = .Account
@@ -82,26 +82,26 @@ remote_navigation_respects_reordered_and_hidden_sections :: proc(t: ^testing.T) 
 @(test)
 hjkl_navigates_and_space_does_not_select_while_browsing :: proc(t: ^testing.T) {
 	old_browsing, old_loaded, old_paused := browsing, loaded, paused
-	old_selected, old_columns := selected, grid_columns
+	old_selected, old_columns := selected, view.grid_columns
 	old_focus, old_cursor, old_active := rail_focus, rail_cursor, rail_active
-	old_search, old_account, old_login := search_editing, account_menu, login_screen
-	old_settings, old_card_menu, old_catalog := settings_open, card_menu, catalog
+	old_search, old_account, old_login := search.editing, auth.menu_open, auth.login_screen
+	old_settings, old_card_menu, old_catalog := settings.open, card_menu.open, catalog
 	defer {
 		browsing, loaded, paused = old_browsing, old_loaded, old_paused
-		selected, grid_columns = old_selected, old_columns
+		selected, view.grid_columns = old_selected, old_columns
 		rail_focus, rail_cursor, rail_active = old_focus, old_cursor, old_active
-		search_editing, account_menu, login_screen = old_search, old_account, old_login
-		settings_open, card_menu = old_settings, old_card_menu
+		search.editing, auth.menu_open, auth.login_screen = old_search, old_account, old_login
+		settings.open, card_menu.open = old_settings, old_card_menu
 		delete(catalog.videos)
 		catalog = old_catalog
 	}
 	catalog = {}
 	resize(&catalog.videos, 6)
 	browsing, loaded, paused = true, false, false
-	search_editing, account_menu, login_screen, settings_open, card_menu =
+	search.editing, auth.menu_open, auth.login_screen, settings.open, card_menu.open =
 		false, false, false, false, false
 	rail_focus, rail_cursor, rail_active = false, .Subscriptions, .Subscriptions
-	grid_columns, selected = 3, 0
+	view.grid_columns, selected = 3, 0
 
 	key(sdl.K_L, nil, sdl.KMOD_CTRL)
 	testing.expect_value(t, selected, 0)
@@ -119,7 +119,7 @@ hjkl_navigates_and_space_does_not_select_while_browsing :: proc(t: ^testing.T) {
 	// Space must not activate rail items or cards while browsing.
 	rail_cursor = .Settings
 	key(sdl.K_SPACE)
-	testing.expect(t, !settings_open)
+	testing.expect(t, !settings.open)
 
 	// Space still toggles pause during playback.
 	browsing = false

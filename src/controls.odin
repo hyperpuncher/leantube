@@ -25,7 +25,7 @@ PLAYER_PILL_HEIGHT :: 54
 
 @(private = "file")
 player_pill_height :: proc() -> f32 {
-	return scaled(mobile_device ? 68 : PLAYER_PILL_HEIGHT)
+	return scaled(view.mobile ? 68 : PLAYER_PILL_HEIGHT)
 }
 CHAPTER_GAP_COLOR :: clay.Color{0, 0, 0, 224}
 
@@ -64,7 +64,7 @@ player_control_available :: proc(ctrl: Player_Menu) -> bool {
 	case .Audio:
 		return len(player_audio_tracks) > 1
 	case .Subtitles:
-		return len(player_subtitles) > 0
+		return len(subtitles.tracks) > 0
 	case .Quality:
 		return len(player_qualities) > 1
 	case .Fullscreen:
@@ -207,7 +207,7 @@ player_key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymo
 	case sdl.K_C:
 		if plain && !shifted {
 			if toggle_player_subtitles() {
-				show_notice(player_subtitle_index >= 0 ? "Subtitles on" : "Subtitles off")
+				show_notice(subtitles.index >= 0 ? "Subtitles on" : "Subtitles off")
 				show_player_controls()
 				dirty = true
 			}
@@ -585,8 +585,8 @@ timeline_tooltip :: proc(display_pos_ms: f64, now: u64) {
 	// Clamp to the screen margins, not the narrow timeline edges, so the tooltip
 	// stays centered over the knob across the full length of the track.
 	screen_pad := mobile_portrait() ? scaled(24) : scaled(48)
-	min_x := max(screen_pad, safe_left + scaled(16)) + half_w
-	max_x := view_width - max(screen_pad, safe_right + scaled(16)) - half_w
+	min_x := max(screen_pad, view.safe_left + scaled(16)) + half_w
+	max_x := view.width - max(screen_pad, view.safe_right + scaled(16)) - half_w
 	knob_x := box.x + frac * box.width
 	offset_x := clamp(knob_x, min_x, max(min_x, max_x)) - box.x
 	lift := scaled(6) * (1 - tip_t)
@@ -658,7 +658,7 @@ timeline_bar :: proc() {
 		layout = {
 			sizing = {
 				width = clay.SizingGrow({}),
-				height = clay.SizingFixed(scaled(mobile_device ? 72 : TIMELINE_HEIGHT)),
+				height = clay.SizingFixed(scaled(view.mobile ? 72 : TIMELINE_HEIGHT)),
 			},
 			childAlignment = {y = .Center},
 		},
@@ -778,7 +778,7 @@ player_text_pill :: proc(id: clay.ElementId, text: string, ctrl: Player_Menu, se
 	{
 		layout = {
 			sizing = {
-				width = clay.SizingFit({min = scaled(mobile_device ? 80 : 72)}),
+				width = clay.SizingFit({min = scaled(view.mobile ? 80 : 72)}),
 				height = clay.SizingFixed(h),
 			},
 			padding = padding(14, 14, 0, 0),
@@ -817,7 +817,7 @@ player_action_pills :: proc(speed, quality: string) {
 	if len(player_audio_tracks) > 1 {
 		player_icon_pill(clay.ID("player-audio"), .Audio_Lines, .Audio)
 	}
-	if len(player_subtitles) > 0 {
+	if len(subtitles.tracks) > 0 {
 		player_icon_pill(clay.ID("player-subtitles"), .Captions, .Subtitles)
 	}
 	if quality != "" {
@@ -835,10 +835,10 @@ player_action_pills :: proc(speed, quality: string) {
 player_layout :: proc(elapsed, total, speed, quality: string) {
 	portrait := mobile_portrait()
 	side_pad := portrait ? spacing(24) : spacing(48)
-	pad_l := u16(safe_left) + side_pad
-	pad_r := u16(safe_right) + side_pad
-	pad_t := max(spacing(portrait ? 16 : 32), u16(safe_top) + spacing(16))
-	pad_b := max(u16(safe_bottom), portrait ? spacing(12) : 0) + spacing(portrait ? 16 : 32)
+	pad_l := u16(view.safe_left) + side_pad
+	pad_r := u16(view.safe_right) + side_pad
+	pad_t := max(spacing(portrait ? 16 : 32), u16(view.safe_top) + spacing(16))
+	pad_b := max(u16(view.safe_bottom), portrait ? spacing(12) : 0) + spacing(portrait ? 16 : 32)
 	if clay.UI(clay.ID("root"))(
 	{
 		layout = {
@@ -863,7 +863,7 @@ player_layout :: proc(elapsed, total, speed, quality: string) {
 			) {
 				if selected >= 0 && selected < len(catalog.videos) {
 					title_style: Text_Style =
-						portrait ? .Small : (mobile_device ? .Body : .Player_Title)
+						portrait ? .Small : (view.mobile ? .Body : .Player_Title)
 					label(catalog.videos[selected].title, title_style, wrap = .Words)
 				}
 			}

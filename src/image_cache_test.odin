@@ -132,9 +132,9 @@ cached_card_images_keep_card_order_after_worker_restart_without_network :: proc(
 	directory, error := os.make_directory_temp("/tmp", "leantube-avatars-", context.allocator)
 	if !testing.expect(t, error == nil) {return}
 	defer {os.remove_all(directory); delete(directory)}
-	saved_directory := auth_directory
-	auth_directory = directory
-	defer {auth_directory = saved_directory}
+	saved_directory := auth.directory
+	auth.directory = directory
+	defer {auth.directory = saved_directory}
 	cache_directory := fmt.aprintf("%s/.cache/images", directory)
 	defer delete(cache_directory)
 	if !testing.expect(t, os.make_directory_all(cache_directory) == nil) {return}
@@ -303,9 +303,9 @@ avatar_lookups_deduplicate_serialize_and_defer_offscreen_cards :: proc(t: ^testi
 	)
 	if !testing.expect(t, error == nil) {return}
 	defer {os.remove_all(directory); delete(directory)}
-	saved_directory := auth_directory
-	auth_directory = directory
-	defer {auth_directory = saved_directory}
+	saved_directory := auth.directory
+	auth.directory = directory
+	defer {auth.directory = saved_directory}
 	fixture, read_error := os.read_entire_file("tests/ui/cover.webp", context.allocator)
 	if !testing.expect(t, read_error == nil) {return}
 	defer delete(fixture)

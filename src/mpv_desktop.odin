@@ -466,7 +466,7 @@ play_mpv_stream :: proc(
 			if state.done {return state.final_ms, state.finished, state.err_msg, sync.atomic_load(&sources.forbidden)}
 			if !ov_ok && loaded {
 				ov, ov_ok = overlay_begin(disp_w, disp_h, disp_scale)
-				if ov_ok && player_subtitle_index >= 0 {state.osd_dirty = true}
+				if ov_ok && subtitles.index >= 0 {state.osd_dirty = true}
 			}
 			if state.show_osd {
 				osd_visible = true

@@ -4,10 +4,14 @@ import clay "../vendor/clay"
 import "core:fmt"
 import sdl "vendor:sdl3"
 
-settings_open: bool
-settings_selected: int
-settings_focus_pending: bool
-settings_limit_buf: [32]u8
+Settings_State :: struct {
+	open:          bool,
+	selected:      int,
+	focus_pending: bool,
+	limit_buf:     [32]u8,
+}
+
+settings: Settings_State
 
 SETTINGS_FIXED_ROWS :: 2
 
@@ -30,17 +34,17 @@ settings_row_count :: proc() -> int {
 }
 
 open_settings :: proc() {
-	account_menu = false
+	auth.menu_open = false
 	close_card_menu()
 	close_channel_sort()
-	settings_open = true
-	settings_selected = 0
-	settings_focus_pending = true
+	settings.open = true
+	settings.selected = 0
+	settings.focus_pending = true
 	dirty = true
 }
 
 close_settings :: proc() {
-	settings_open = false
+	settings.open = false
 	buf: [len(Navigation)]Navigation
 	items := config_visible_rail(&buf)
 	found := false
@@ -59,14 +63,14 @@ settings_key :: proc(code: sdl.Keycode) {
 	count := settings_row_count()
 	switch code {
 	case sdl.K_UP:
-		settings_selected = max(0, settings_selected - 1)
-		settings_focus_pending = true
+		settings.selected = max(0, settings.selected - 1)
+		settings.focus_pending = true
 	case sdl.K_DOWN:
-		settings_selected = min(count - 1, settings_selected + 1)
-		settings_focus_pending = true
+		settings.selected = min(count - 1, settings.selected + 1)
+		settings.focus_pending = true
 	case sdl.K_LEFT, sdl.K_RIGHT:
 		delta := code == sdl.K_LEFT ? -1 : 1
-		switch settings_selected {
+		switch settings.selected {
 		case 0:
 			config_cycle_default_section(delta)
 			_ = save_config()
@@ -74,14 +78,14 @@ settings_key :: proc(code: sdl.Keycode) {
 			config_cycle_default_quality(delta)
 			_ = save_config()
 		case:
-			if config_move_section(settings_selected - SETTINGS_FIXED_ROWS, delta) {
-				settings_selected += delta
-				settings_focus_pending = true
+			if config_move_section(settings.selected - SETTINGS_FIXED_ROWS, delta) {
+				settings.selected += delta
+				settings.focus_pending = true
 				_ = save_config()
 			}
 		}
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
-		switch settings_selected {
+		switch settings.selected {
 		case 0:
 			config_cycle_default_section(1)
 			_ = save_config()
@@ -89,7 +93,7 @@ settings_key :: proc(code: sdl.Keycode) {
 			config_cycle_default_quality(1)
 			_ = save_config()
 		case:
-			toggle_section_with_notice(settings_selected - SETTINGS_FIXED_ROWS)
+			toggle_section_with_notice(settings.selected - SETTINGS_FIXED_ROWS)
 		}
 	}
 	dirty = true
@@ -105,7 +109,7 @@ settings_pointer :: proc(activate: bool) {
 		return
 	}
 	if pointer_hit(clay.ID("settings-row", 0)) {
-		settings_selected = 0
+		settings.selected = 0
 		if activate {
 			config_cycle_default_section(1)
 			_ = save_config()
@@ -113,7 +117,7 @@ settings_pointer :: proc(activate: bool) {
 		return
 	}
 	if pointer_hit(clay.ID("settings-row", 1)) {
-		settings_selected = 1
+		settings.selected = 1
 		if activate {
 			config_cycle_default_quality(1)
 			_ = save_config()
@@ -125,17 +129,17 @@ settings_pointer :: proc(activate: bool) {
 		up_id := clay.ID("settings-up", u32(i))
 		down_id := clay.ID("settings-down", u32(i))
 		if pointer_hit(up_id) {
-			settings_selected = row_index
+			settings.selected = row_index
 			if activate && config_move_section(i, -1) {
-				settings_selected = max(SETTINGS_FIXED_ROWS, row_index - 1)
+				settings.selected = max(SETTINGS_FIXED_ROWS, row_index - 1)
 				_ = save_config()
 			}
 			return
 		}
 		if pointer_hit(down_id) {
-			settings_selected = row_index
+			settings.selected = row_index
 			if activate && config_move_section(i, 1) {
-				settings_selected = min(settings_row_count() - 1, row_index + 1)
+				settings.selected = min(settings_row_count() - 1, row_index + 1)
 				_ = save_config()
 			}
 			return
@@ -144,7 +148,7 @@ settings_pointer :: proc(activate: bool) {
 			   pointer_hit(clay.ID("settings-row", u32(row_index)))) &&
 		   !press_over(up_id) &&
 		   !press_over(down_id) {
-			settings_selected = row_index
+			settings.selected = row_index
 			if activate {toggle_section_with_notice(i)}
 			return
 		}
@@ -153,13 +157,13 @@ settings_pointer :: proc(activate: bool) {
 
 @(private = "file")
 settings_option_row :: proc(row_index: u32, title, value, value_id: string) {
-	focused := !touch_mode && settings_selected == int(row_index)
+	focused := !touch_mode && settings.selected == int(row_index)
 	if clay.UI(clay.ID("settings-row", row_index))(
 	{
 		layout = {
 			sizing = {
 				width = clay.SizingGrow({}),
-				height = clay.SizingFixed(scaled(mobile_device ? 72 : 64)),
+				height = clay.SizingFixed(scaled(view.mobile ? 72 : 64)),
 			},
 			padding = padding(16, 16, 8, 8),
 			childGap = spacing(16),
@@ -191,8 +195,8 @@ settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled: bool) {
 	{
 		layout = {
 			sizing = {
-				width = clay.SizingFixed(scaled(mobile_device ? 56 : 44)),
-				height = clay.SizingFixed(scaled(mobile_device ? 56 : 44)),
+				width = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
+				height = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
 			},
 			childAlignment = {x = .Center, y = .Center},
 		},
@@ -317,10 +321,10 @@ settings_layout :: proc() {
 				},
 				) {
 					label("Sections", .Caption, COLOR_MUTED)
-					if mobile_device {
+					if view.mobile {
 						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
 						limit_text := fmt.bprintf(
-							settings_limit_buf[:],
+							settings.limit_buf[:],
 							"%d of %d feed tabs",
 							config_visible_feed_section_count(),
 							MOBILE_MAX_SECTIONS,
@@ -330,14 +334,14 @@ settings_layout :: proc() {
 				}
 				for section, i in app_config.sections {
 					row_index := SETTINGS_FIXED_ROWS + i
-					focused := !touch_mode && settings_selected == row_index
+					focused := !touch_mode && settings.selected == row_index
 					item := NAV_ITEMS[section.id]
 					if clay.UI(clay.ID("settings-row", u32(row_index)))(
 					{
 						layout = {
 							sizing = {
 								width = clay.SizingGrow({}),
-								height = clay.SizingFixed(scaled(mobile_device ? 72 : 64)),
+								height = clay.SizingFixed(scaled(view.mobile ? 72 : 64)),
 							},
 							padding = padding(16, 12, 6, 6),
 							childGap = spacing(12),
@@ -368,8 +372,8 @@ settings_layout :: proc() {
 						{
 							layout = {
 								sizing = {
-									width = clay.SizingFixed(scaled(mobile_device ? 136 : 128)),
-									height = clay.SizingFixed(scaled(mobile_device ? 56 : 44)),
+									width = clay.SizingFixed(scaled(view.mobile ? 136 : 128)),
+									height = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
 								},
 								padding = padding(12, 12, 0, 0),
 								childGap = spacing(8),
