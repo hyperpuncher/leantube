@@ -724,7 +724,7 @@ play_mpv_stream :: proc(
 				continue
 			case KEY_ESC, KEY_BACKSPACE, KEY_BACK, KEY_EXIT, BTN_RIGHT:
 				if !k.repeat {code = sdl.K_AC_BACK}
-			case KEY_ENTER, KEY_KPENTER, KEY_OK:
+			case KEY_ENTER, KEY_KPENTER, KEY_OK, KEY_SELECT, BTN_LEFT:
 				if !k.repeat {code = sdl.K_RETURN}
 			case KEY_SPACE:
 				if !k.repeat {code = sdl.K_SPACE}
