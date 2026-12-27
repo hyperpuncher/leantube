@@ -194,14 +194,18 @@ fill_card_labels :: proc(card: ^model.Video, labels: []string) {
 	views: u64
 	relative: string
 	for label in labels {
+		trimmed := strings.trim_space(label)
+		if trimmed == "" || trimmed == "•" {continue}
 		switch {
-		case strings.contains(label, "views"):
-			views = model.views_count(label)
-		case relative == "" && strings.has_suffix(label, "ago"):
-			relative = label
-			if age, ok := model.relative_age(label); ok {card.published_age_s = age}
-		case card.channel == "" && label != "•":
-			card.channel = strings.clone(label)
+		case strings.has_suffix(trimmed, " views") || strings.has_suffix(trimmed, " view"):
+			views = model.views_count(trimmed)
+		case relative == "" && strings.has_suffix(trimmed, "ago"):
+			relative = trimmed
+			if age, ok := model.relative_age(trimmed); ok {card.published_age_s = age}
+		case card.channel == "":
+			card.channel = strings.clone(trimmed)
+		case views == 0:
+			if n := model.views_count(trimmed); n > 0 {views = n}
 		}
 	}
 	delete(card.meta)

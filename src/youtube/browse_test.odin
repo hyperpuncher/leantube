@@ -169,3 +169,17 @@ subscriptions_skip_most_relevant_and_shorts_shelves :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, len(next.videos), 1) {return}
 	testing.expect_value(t, next.videos[0].id, "contSub1234")
 }
+
+@(test)
+browse_cards_read_compact_tv_views_and_dates :: proc(t: ^testing.T) {
+	data := `{"contents":{"gridRenderer":{"items":[{"tileRenderer":{"onSelectCommand":{"watchEndpoint":{"videoId":"DN953UW8iJ8"}},"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"15:51"}}}]}},"metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Compact card"},"lines":[{"lineRenderer":{"items":[{"lineItemRenderer":{"text":{"simpleText":"A channel"}}},{"lineItemRenderer":{"text":{"simpleText":" \u00a0 "}}},{"lineItemRenderer":{"icon":{"iconType":"PLAY_ARROW_OUTLINED"}}},{"lineItemRenderer":{"text":{"simpleText":"51K"}}},{"lineItemRenderer":{"text":{"simpleText":" \u00a0 "}}},{"lineItemRenderer":{"text":{"simpleText":"8d ago"}}}]}}]}}}}]}}}`
+	catalog, error, visitor := parse_browse(data)
+	defer model.catalog_destroy(&catalog)
+	defer delete(visitor)
+	if !testing.expect_value(t, error, .None) {return}
+	if !testing.expect_value(t, len(catalog.videos), 1) {return}
+	testing.expect_value(t, catalog.videos[0].channel, "A channel")
+	testing.expect(t, catalog.videos[0].has_views)
+	testing.expect_value(t, catalog.videos[0].meta, "51K · 8d ago")
+	testing.expect_value(t, catalog.videos[0].published_age_s, i64(8 * 24 * 60 * 60))
+}

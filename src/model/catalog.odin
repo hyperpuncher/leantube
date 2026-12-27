@@ -102,24 +102,37 @@ relative_age :: proc(text: string) -> (seconds: i64, ok: bool) {
 	if !strings.has_suffix(trimmed, "ago") {return}
 	fields := strings.fields(strings.trim_space(strings.trim_suffix(trimmed, "ago")))
 	defer delete(fields)
-	if len(fields) < 2 {return}
-	count, parsed := strconv.parse_i64(fields[len(fields) - 2])
+	if len(fields) == 0 {return}
+	num_str, unit: string
+	if len(fields) >= 2 {
+		num_str, unit = fields[len(fields) - 2], fields[len(fields) - 1]
+	}
+	count, parsed := strconv.parse_i64(num_str)
+	if !parsed {
+		// Compact TV labels combine count and unit: "2h ago", "8d ago", "1mo ago".
+		last := fields[len(fields) - 1]
+		split := 0
+		for split < len(last) && last[split] >= '0' && last[split] <= '9' {split += 1}
+		if split == 0 || split == len(last) {return}
+		num_str, unit = last[:split], last[split:]
+		count, parsed = strconv.parse_i64(num_str)
+	}
 	if !parsed || count < 0 {return}
 	multiplier: i64
 	switch {
-	case strings.has_prefix(fields[len(fields) - 1], "second"):
+	case unit == "s" || strings.has_prefix(unit, "second"):
 		multiplier = 1
-	case strings.has_prefix(fields[len(fields) - 1], "minute"):
+	case unit == "m" || strings.has_prefix(unit, "minute"):
 		multiplier = 60
-	case strings.has_prefix(fields[len(fields) - 1], "hour"):
+	case unit == "h" || strings.has_prefix(unit, "hour"):
 		multiplier = 60 * 60
-	case strings.has_prefix(fields[len(fields) - 1], "day"):
+	case unit == "d" || strings.has_prefix(unit, "day"):
 		multiplier = 24 * 60 * 60
-	case strings.has_prefix(fields[len(fields) - 1], "week"):
+	case unit == "w" || strings.has_prefix(unit, "week"):
 		multiplier = 7 * 24 * 60 * 60
-	case strings.has_prefix(fields[len(fields) - 1], "month"):
+	case unit == "mo" || strings.has_prefix(unit, "month"):
 		multiplier = 30 * 24 * 60 * 60
-	case strings.has_prefix(fields[len(fields) - 1], "year"):
+	case unit == "y" || unit == "yr" || strings.has_prefix(unit, "year"):
 		multiplier = 365 * 24 * 60 * 60
 	case:
 		return

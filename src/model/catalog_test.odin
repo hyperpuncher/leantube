@@ -57,7 +57,7 @@ served_view_text_becomes_a_count :: proc(t: ^testing.T) {
 	for c in ([]struct {
 			text:  string,
 			views: u64,
-		}{{"179K views", 179_000}, {"1.1M views", 1_100_000}, {"1,234,567 views", 1_234_567}, {"12 views", 12}, {"1 view", 1}, {"No views", 0}, {"", 0}, {"views", 0}}) {testing.expect_value(t, views_count(c.text), c.views)}
+		}{{"179K views", 179_000}, {"1.1M views", 1_100_000}, {"1,234,567 views", 1_234_567}, {"12 views", 12}, {"1 view", 1}, {"51K", 51_000}, {"4.2M", 4_200_000}, {"No views", 0}, {"", 0}, {"views", 0}}) {testing.expect_value(t, views_count(c.text), c.views)}
 }
 
 @(test)
@@ -66,7 +66,7 @@ relative_dates_become_sortable_ages :: proc(t: ^testing.T) {
 			text:    string,
 			seconds: i64,
 			ok:      bool,
-		}{{"just now", 0, true}, {"1 minute ago", 60, true}, {"2 hours ago", 2 * 60 * 60, true}, {"3 days ago", 3 * 24 * 60 * 60, true}, {"4 weeks ago", 4 * 7 * 24 * 60 * 60, true}, {"Streamed 5 months ago", 5 * 30 * 24 * 60 * 60, true}, {"6 years ago", 6 * 365 * 24 * 60 * 60, true}, {"yesterday", 0, false}}) {
+		}{{"just now", 0, true}, {"30s ago", 30, true}, {"1 minute ago", 60, true}, {"5m ago", 5 * 60, true}, {"2 hours ago", 2 * 60 * 60, true}, {"2h ago", 2 * 60 * 60, true}, {"3 days ago", 3 * 24 * 60 * 60, true}, {"8d ago", 8 * 24 * 60 * 60, true}, {"Streamed 8d ago", 8 * 24 * 60 * 60, true}, {"4 weeks ago", 4 * 7 * 24 * 60 * 60, true}, {"2w ago", 2 * 7 * 24 * 60 * 60, true}, {"Streamed 5 months ago", 5 * 30 * 24 * 60 * 60, true}, {"1mo ago", 30 * 24 * 60 * 60, true}, {"6 years ago", 6 * 365 * 24 * 60 * 60, true}, {"3y ago", 3 * 365 * 24 * 60 * 60, true}, {"yesterday", 0, false}}) {
 		seconds, ok := relative_age(c.text)
 		testing.expect_value(t, ok, c.ok)
 		if c.ok {testing.expect_value(t, seconds, c.seconds)}
