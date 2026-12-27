@@ -730,10 +730,15 @@ resolve :: proc(
 				allow_hdr,
 			)
 			if error == .None {return stream, error}
+			log.warnf("youtube resolve id=%s profile=%v err=%v", id, profile, error)
 			if stop_when != nil && stop_when() {return {}, .Unavailable}
 		}
 	}
-	return request(client, id, .Android, "", limits, max_height, allow_opus, allow_hdr)
+	stream, error := request(client, id, .Android, "", limits, max_height, allow_opus, allow_hdr)
+	if error != .None {
+		log.warnf("youtube resolve id=%s profile=Android err=%v", id, error)
+	}
+	return stream, error
 }
 
 @(private = "package")
