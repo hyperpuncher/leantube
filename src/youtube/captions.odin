@@ -52,7 +52,9 @@ clean_caption_label :: proc(raw: string, is_auto: bool) -> string {
 
 parse_caption_tracks :: proc(value: json.Value) -> [dynamic]Subtitle_Track {
 	list, ok := field(
-		field(field(value, "captions"), "playerCaptionsTracklistRenderer"),
+		value,
+		"captions",
+		"playerCaptionsTracklistRenderer",
 		"captionTracks",
 	).(json.Array)
 	if !ok || len(list) == 0 {return nil}

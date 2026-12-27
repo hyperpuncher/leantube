@@ -135,10 +135,14 @@ parse_json :: proc(data: string, arena: ^mem.Dynamic_Arena) -> (json.Value, json
 	return json.parse(data, allocator = mem.dynamic_arena_allocator(arena))
 }
 
-field :: proc(value: json.Value, name: string) -> json.Value {
-	object, ok := value.(json.Object)
-	if !ok {return nil}
-	return object[name]
+field :: proc(value: json.Value, keys: ..string) -> json.Value {
+	cur := value
+	for name in keys {
+		object, ok := cur.(json.Object)
+		if !ok {return nil}
+		cur = object[name]
+	}
+	return cur
 }
 // Borrow a renderer or command from the response. The JSON value owns it.
 find_node :: proc(value: json.Value, key: string) -> json.Value {
@@ -350,10 +354,10 @@ parse_search :: proc(
 	if err != .None {return {}, .Invalid_Response, ""}
 	primary := feed_contents(value)
 	if field(value, "continuationContents") == nil && field(value, "contents") != nil {
-		primary = field(field(primary, "twoColumnSearchResultsRenderer"), "primaryContents")
+		primary = field(primary, "twoColumnSearchResultsRenderer", "primaryContents")
 	}
 	if primary == nil {return {}, .Invalid_Response, ""}
-	if visitor, ok := field(field(value, "responseContext"), "visitorData").(json.String); ok {
+	if visitor, ok := field(value, "responseContext", "visitorData").(json.String); ok {
 		visitor_data = strings.clone(string(visitor))
 	}
 	catalog.query = strings.clone(query)
@@ -394,15 +398,12 @@ collect_lockups :: proc(value: json.Value, catalog: ^model.Catalog) {
 			if title_text == "" {return}
 			labels: [dynamic]string
 			defer delete(labels)
-			rows, _ := field(
-				field(lockup_metadata, "metadata"),
-				"contentMetadataViewModel",
-			).(json.Object)
+			rows, _ := field(lockup_metadata, "metadata", "contentMetadataViewModel").(json.Object)
 			metadata_rows, _ := field(rows, "metadataRows").(json.Array)
 			for row in metadata_rows {
 				row_parts, _ := field(row, "metadataParts").(json.Array)
 				for part in row_parts {
-					label, _ := field(field(part, "text"), "content").(json.String)
+					label, _ := field(part, "text", "content").(json.String)
 					if label != "" {append(&labels, string(label))}
 				}
 			}
@@ -415,10 +416,7 @@ collect_lockups :: proc(value: json.Value, catalog: ^model.Catalog) {
 				if bottom == nil {bottom = field(overlay, "thumbnailOverlayBadgeViewModel")}
 				badges, _ := field(bottom, "badges").(json.Array)
 				for badge in badges {
-					badge_text, _ := field(
-						field(badge, "thumbnailBadgeViewModel"),
-						"text",
-					).(json.String)
+					badge_text, _ := field(badge, "thumbnailBadgeViewModel", "text").(json.String)
 					if badge_text != "" && (playlist || duration(string(badge_text)) > 0) {
 						stamp = strings.clone(string(badge_text))
 						break
@@ -440,12 +438,12 @@ collect_lockups :: proc(value: json.Value, catalog: ^model.Catalog) {
 			if !playlist {
 				read_resume_position(
 					&card,
-					field(field(lockup["rendererContext"], "commandContext"), "onTap"),
+					field(lockup["rendererContext"], "commandContext", "onTap"),
 				)
 			}
 			fill_card_labels(&card, labels[:])
 			card.actions = parse_card_actions(lockup)
-			card.thumbnail_url = largest_image(field(field(thumbnail, "image"), "sources"))
+			card.thumbnail_url = largest_image(field(thumbnail, "image", "sources"))
 			card.avatar_url = card_avatar(field(lockup_metadata, "image"))
 			add_channel_action(&card, field(lockup_metadata, "metadata"))
 			append(&catalog.videos, card)
@@ -473,7 +471,7 @@ parse_search_tv :: proc(
 			   field(contents, "sectionListRenderer") == nil) {
 		return {}, .Invalid_Response, ""
 	}
-	if visitor, ok := field(field(value, "responseContext"), "visitorData").(json.String); ok {
+	if visitor, ok := field(value, "responseContext", "visitorData").(json.String); ok {
 		visitor_data = strings.clone(string(visitor))
 	}
 	catalog.query = strings.clone(query)

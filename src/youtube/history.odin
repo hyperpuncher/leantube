@@ -92,7 +92,7 @@ parse_watch_history :: proc(data: string) -> (history: Watch_History, error: Err
 	if err != .None {return {}, .Invalid_Response}
 	tracking := field(value, "playbackTracking")
 	for key, i in ([2]string{"videostatsPlaybackUrl", "videostatsWatchtimeUrl"}) {
-		link, _ := field(field(tracking, key), "baseUrl").(json.String)
+		link, _ := field(tracking, key, "baseUrl").(json.String)
 		scheme, host, path, query, fragment := net.split_url(string(link))
 		defer delete(query)
 		expected := i == 0 ? "/api/stats/playback" : "/api/stats/watchtime"

@@ -62,15 +62,15 @@ channel_avatar :: proc(client: ^http.Client, id, visitor_data: string) -> string
 	defer mem.dynamic_arena_destroy(&arena)
 	value, err := parse_json(string(response.body[:]), &arena)
 	if err != .None {return ""}
-	metadata := field(field(value, "metadata"), "channelMetadataRenderer")
-	return largest_image(field(field(metadata, "avatar"), "thumbnails"))
+	metadata := field(value, "metadata", "channelMetadataRenderer")
+	return largest_image(field(metadata, "avatar", "thumbnails"))
 }
 
 card_avatar :: proc(value: json.Value) -> string {
 	thumbnail := find_node(value, "channelThumbnailWithLinkRenderer")
-	if thumbnail != nil {return largest_image(field(field(thumbnail, "thumbnail"), "thumbnails"))}
+	if thumbnail != nil {return largest_image(field(thumbnail, "thumbnail", "thumbnails"))}
 	avatar := find_node(value, "avatarViewModel")
-	return largest_image(field(field(avatar, "image"), "sources"))
+	return largest_image(field(avatar, "image", "sources"))
 }
 
 channel_browse :: proc(
@@ -107,9 +107,9 @@ channel_sorts :: proc(value: json.Value, sorts: ^[dynamic]model.Channel_Option) 
 		node := item["listItemViewModel"]
 		label, selected, command: json.Value
 		if node != nil {
-			label = field(field(node, "title"), "content")
+			label = field(node, "title", "content")
 			selected = field(node, "isSelected")
-			command = field(field(field(node, "rendererContext"), "commandContext"), "onTap")
+			command = field(node, "rendererContext", "commandContext", "onTap")
 		} else if node = item["chipViewModel"]; node != nil {
 			label = field(node, "text")
 			selected = field(node, "selected")
@@ -150,40 +150,34 @@ parse_channel :: proc(
 	if err != .None {return {}, .Invalid_Response, ""}
 	contents := feed_contents(value)
 	if contents == nil {return {}, .Invalid_Response, ""}
-	if token, ok := field(field(value, "responseContext"), "visitorData").(json.String);
+	if token, ok := field(value, "responseContext", "visitorData").(json.String);
 	   ok {visitor = strings.clone(string(token))}
 	catalog.channel.id = strings.clone(id)
-	metadata := field(field(value, "metadata"), "channelMetadataRenderer")
+	metadata := field(value, "metadata", "channelMetadataRenderer")
 	title, _ := field(metadata, "title").(json.String)
 	catalog.channel.title = strings.clone(string(title))
-	catalog.channel.avatar_url = largest_image(field(field(metadata, "avatar"), "thumbnails"))
-	header := field(field(field(value, "header"), "pageHeaderRenderer"), "content")
+	catalog.channel.avatar_url = largest_image(field(metadata, "avatar", "thumbnails"))
+	header := field(value, "header", "pageHeaderRenderer", "content")
 	header = field(header, "pageHeaderViewModel")
-	rows, _ := field(
-		field(field(header, "metadata"), "contentMetadataViewModel"),
-		"metadataRows",
-	).(json.Array)
+	rows, _ := field(header, "metadata", "contentMetadataViewModel", "metadataRows").(json.Array)
 	parts: [dynamic]string
 	defer delete(parts)
 	for row in rows {
 		items, _ := field(row, "metadataParts").(json.Array)
 		for item in items {
-			part, _ := field(field(item, "text"), "content").(json.String)
+			part, _ := field(item, "text", "content").(json.String)
 			if part != "" {append(&parts, string(part))}
 		}
 	}
 	catalog.channel.meta = strings.join(parts[:], " · ")
-	tabs, _ := field(
-		field(field(value, "contents"), "twoColumnBrowseResultsRenderer"),
-		"tabs",
-	).(json.Array)
+	tabs, _ := field(value, "contents", "twoColumnBrowseResultsRenderer", "tabs").(json.Array)
 	for entry in tabs {
 		tab := field(entry, "tabRenderer")
 		label, _ := field(tab, "title").(json.String)
 		active, _ := field(tab, "selected").(json.Boolean)
 		if bool(active) {contents = field(tab, "content")}
 		if label != "Videos" && label != "Live" && label != "Playlists" {continue}
-		params, _ := field(field(field(tab, "endpoint"), "browseEndpoint"), "params").(json.String)
+		params, _ := field(tab, "endpoint", "browseEndpoint", "params").(json.String)
 		if params == "" {continue}
 		append(
 			&catalog.channel.tabs,

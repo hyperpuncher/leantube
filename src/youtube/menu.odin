@@ -35,8 +35,8 @@ card_action :: proc(label: string, endpoint: json.Value) -> (action: model.Card_
 		},
 	}
 	if panel := field(endpoint, "showEngagementPanelEndpoint"); panel != nil {
-		id, _ := field(field(panel, "identifier"), "tag").(json.String)
-		params, _ := field(field(panel, "globalConfiguration"), "params").(json.String)
+		id, _ := field(panel, "identifier", "tag").(json.String)
+		params, _ := field(panel, "globalConfiguration", "params").(json.String)
 		if id == "" || params == "" {return}
 		action.kind = .Menu
 		request.panel_id, request.params = string(id), string(params)
@@ -180,7 +180,7 @@ watch_later_state :: proc(overlays: json.Value) -> model.Watch_Later_State {
 	items, _ := overlays.(json.Array)
 	for item in items {
 		toggle := field(item, "thumbnailOverlayToggleButtonRenderer")
-		icon, _ := field(field(toggle, "untoggledIcon"), "iconType").(json.String)
+		icon, _ := field(toggle, "untoggledIcon", "iconType").(json.String)
 		if icon != "WATCH_LATER" {continue}
 		if saved, known := field(toggle, "isToggled").(json.Boolean); known {
 			return bool(saved) ? .Present : .Absent
@@ -224,12 +224,9 @@ parse_card_actions :: proc(value: json.Value) -> (actions: [dynamic]model.Card_A
 				if renderer := field(entry, "listItemViewModel"); renderer != nil {
 					disabled, _ := field(renderer, "isDisabled").(json.Boolean)
 					if bool(disabled) {continue}
-					title, _ := field(field(renderer, "title"), "content").(json.String)
+					title, _ := field(renderer, "title", "content").(json.String)
 					label = strings.clone(string(title))
-					command := field(
-						field(field(renderer, "rendererContext"), "commandContext"),
-						"onTap",
-					)
+					command := field(renderer, "rendererContext", "commandContext", "onTap")
 					endpoint = field(command, "innertubeCommand")
 				} else {
 					renderer = field(entry, "menuNavigationItemRenderer")

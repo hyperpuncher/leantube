@@ -58,10 +58,7 @@ card_menu_keeps_only_supported_actions_and_request_fields :: proc(t: ^testing.T)
 		request, err := json.parse(actions[index].payload)
 		if !testing.expect_value(t, err, .None) {continue}
 		defer json.destroy_value(request)
-		client_name, _ := field(
-			field(field(request, "context"), "client"),
-			"clientName",
-		).(json.String)
+		client_name, _ := field(request, "context", "client", "clientName").(json.String)
 		testing.expect_value(t, string(client_name), "TVHTML5")
 		object, _ := request.(json.Object)
 		playlist_edit := index == 0 || index == 4

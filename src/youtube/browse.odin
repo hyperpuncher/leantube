@@ -116,7 +116,7 @@ parse_guide_channels :: proc(
 	if field(value, "error") != nil {return {}, .Invalid_Response, ""}
 	items := field(value, "items")
 	if items == nil {return {}, .Invalid_Response, ""}
-	if token, ok := field(field(value, "responseContext"), "visitorData").(json.String); ok {
+	if token, ok := field(value, "responseContext", "visitorData").(json.String); ok {
 		visitor = strings.clone(string(token))
 	}
 	if section := find_node(items, "guideSubscriptionsSectionRenderer"); section != nil {
@@ -141,7 +141,7 @@ parse_browse :: proc(
 	if err != .None {return {}, .Invalid_Response, ""}
 	contents := feed_contents(value)
 	if contents == nil {return {}, .Invalid_Response, ""}
-	if text, ok := field(field(value, "responseContext"), "visitorData").(json.String); ok {
+	if text, ok := field(value, "responseContext", "visitorData").(json.String); ok {
 		visitor = strings.clone(string(text))
 	}
 	if channels_only {
@@ -193,13 +193,10 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 				collect_channels(field(tab, "content"), catalog)
 				return
 			}
-			id, _ := field(
-				field(field(tab, "endpoint"), "browseEndpoint"),
-				"browseId",
-			).(json.String)
+			id, _ := field(tab, "endpoint", "browseEndpoint", "browseId").(json.String)
 			if strings.has_prefix(string(id), "UC") {
 				title, _ := field(tab, "title").(json.String)
-				avatar := largest_image(field(field(tab, "thumbnail"), "thumbnails"))
+				avatar := largest_image(field(tab, "thumbnail", "thumbnails"))
 				defer delete(avatar)
 				append_channel_card(catalog, string(id), string(title), avatar, "")
 			}
@@ -208,16 +205,16 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 		if tile := item["tileRenderer"]; tile != nil {
 			command := field(tile, "onSelectCommand")
 			if command == nil {command = field(tile, "navigationEndpoint")}
-			id, _ := field(field(command, "browseEndpoint"), "browseId").(json.String)
+			id, _ := field(command, "browseEndpoint", "browseId").(json.String)
 			if !strings.has_prefix(string(id), "UC") {return}
-			metadata := field(field(tile, "metadata"), "tileMetadataRenderer")
+			metadata := field(tile, "metadata", "tileMetadataRenderer")
 			title := text(field(metadata, "title"))
 			defer delete(title)
-			header := field(field(tile, "header"), "tileHeaderRenderer")
-			avatar := largest_image(field(field(header, "thumbnail"), "thumbnails"))
+			header := field(tile, "header", "tileHeaderRenderer")
+			avatar := largest_image(field(header, "thumbnail", "thumbnails"))
 			if avatar == "" {
 				delete(avatar)
-				avatar = largest_image(field(field(header, "channelThumbnail"), "thumbnails"))
+				avatar = largest_image(field(header, "channelThumbnail", "thumbnails"))
 			}
 			if avatar == "" {
 				delete(avatar)
@@ -231,9 +228,9 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 			}
 			lines, _ := field(metadata, "lines").(json.Array)
 			for line in lines {
-				items, _ := field(field(line, "lineRenderer"), "items").(json.Array)
+				items, _ := field(line, "lineRenderer", "items").(json.Array)
 				for entry in items {
-					label := text(field(field(entry, "lineItemRenderer"), "text"))
+					label := text(field(entry, "lineItemRenderer", "text"))
 					if label != "" {append(&parts, label)}
 				}
 			}
@@ -247,7 +244,9 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 				id, _ := field(node, "channelId").(json.String)
 				if id == "" {
 					id, _ = field(
-						field(field(node, "navigationEndpoint"), "browseEndpoint"),
+						node,
+						"navigationEndpoint",
+						"browseEndpoint",
 						"browseId",
 					).(json.String)
 				}
@@ -255,7 +254,7 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 				title := text(field(node, "title"))
 				if title == "" {delete(title); title = text(field(node, "displayName"))}
 				defer delete(title)
-				avatar := largest_image(field(field(node, "thumbnail"), "thumbnails"))
+				avatar := largest_image(field(node, "thumbnail", "thumbnails"))
 				defer delete(avatar)
 				subs := text(field(node, "subscriberCountText"))
 				videos := text(field(node, "videoCountText"))
@@ -272,24 +271,26 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 			id, _ := lockup["contentId"].(json.String)
 			if !strings.has_prefix(string(id), "UC") {return}
 			lockup_meta := field(lockup["metadata"], "lockupMetadataViewModel")
-			title, _ := field(field(lockup_meta, "title"), "content").(json.String)
+			title, _ := field(lockup_meta, "title", "content").(json.String)
 			avatar := card_avatar(lockup["contentImage"])
 			if avatar == "" {
 				delete(avatar)
 				thumb := find_node(lockup["contentImage"], "thumbnailViewModel")
-				avatar = largest_image(field(field(thumb, "image"), "sources"))
+				avatar = largest_image(field(thumb, "image", "sources"))
 			}
 			defer delete(avatar)
 			parts: [dynamic]string
 			defer delete(parts)
 			rows, _ := field(
-				field(field(lockup_meta, "metadata"), "contentMetadataViewModel"),
+				lockup_meta,
+				"metadata",
+				"contentMetadataViewModel",
 				"metadataRows",
 			).(json.Array)
 			for row in rows {
 				row_parts, _ := field(row, "metadataParts").(json.Array)
 				for part in row_parts {
-					label, _ := field(field(part, "text"), "content").(json.String)
+					label, _ := field(part, "text", "content").(json.String)
 					if label != "" {append(&parts, string(label))}
 				}
 			}
@@ -300,11 +301,11 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 		}
 		if entry := item["guideEntryRenderer"]; entry != nil {
 			endpoint := field(entry, "navigationEndpoint")
-			id, _ := field(field(endpoint, "browseEndpoint"), "browseId").(json.String)
+			id, _ := field(endpoint, "browseEndpoint", "browseId").(json.String)
 			if !strings.has_prefix(string(id), "UC") {return}
 			title := text(field(entry, "formattedTitle"))
 			defer delete(title)
-			avatar := largest_image(field(field(entry, "thumbnail"), "thumbnails"))
+			avatar := largest_image(field(entry, "thumbnail", "thumbnails"))
 			defer delete(avatar)
 			append_channel_card(catalog, string(id), title, avatar, "")
 			return
@@ -315,10 +316,7 @@ collect_channels :: proc(value: json.Value, catalog: ^model.Catalog) {
 
 @(private = "file")
 is_chronological_shelf :: proc(row: json.Value) -> bool {
-	retain, _ := field(
-		field(field(row, "shelfRenderer"), "tvhtml5Metadata"),
-		"retainShelfIndex",
-	).(json.Boolean)
+	retain, _ := field(row, "shelfRenderer", "tvhtml5Metadata", "retainShelfIndex").(json.Boolean)
 	return bool(retain)
 }
 
@@ -378,12 +376,12 @@ collect_tiles :: proc(
 
 parse_tile :: proc(tile: json.Value, videos_only: bool) -> (card: model.Video) {
 	command := field(tile, "onSelectCommand")
-	id, _ := field(field(command, "watchEndpoint"), "videoId").(json.String)
-	browse_id, _ := field(field(command, "browseEndpoint"), "browseId").(json.String)
+	id, _ := field(command, "watchEndpoint", "videoId").(json.String)
+	browse_id, _ := field(command, "browseEndpoint", "browseId").(json.String)
 	playlist := strings.has_prefix(string(browse_id), "VL")
 	if playlist && videos_only {return}
 	if !playlist && !video_id_valid(string(id)) {return}
-	header := field(field(tile, "header"), "tileHeaderRenderer")
+	header := field(tile, "header", "tileHeaderRenderer")
 	stamp: string
 	overlays, _ := field(header, "thumbnailOverlays").(json.Array)
 	for overlay in overlays {
@@ -394,7 +392,7 @@ parse_tile :: proc(tile: json.Value, videos_only: bool) -> (card: model.Video) {
 	}
 	ms := playlist ? 0 : duration(stamp)
 	if !playlist && ms <= 0 {delete(stamp); return}
-	metadata := field(field(tile, "metadata"), "tileMetadataRenderer")
+	metadata := field(tile, "metadata", "tileMetadataRenderer")
 	title := text(field(metadata, "title"))
 	if title == "" {delete(stamp); return}
 	card = {
@@ -414,16 +412,16 @@ parse_tile :: proc(tile: json.Value, videos_only: bool) -> (card: model.Video) {
 	}
 	lines, _ := field(metadata, "lines").(json.Array)
 	for line in lines {
-		items, _ := field(field(line, "lineRenderer"), "items").(json.Array)
+		items, _ := field(line, "lineRenderer", "items").(json.Array)
 		for item in items {
-			label := text(field(field(item, "lineItemRenderer"), "text"))
+			label := text(field(item, "lineItemRenderer", "text"))
 			if label != "" {append(&labels, label)}
 		}
 	}
 	fill_card_labels(&card, labels[:])
 	card.actions = parse_card_actions(field(tile, "onLongPressCommand"))
 	card.avatar_url = card_avatar(metadata)
-	thumbnails, _ := field(field(header, "thumbnail"), "thumbnails").(json.Array)
+	thumbnails, _ := field(header, "thumbnail", "thumbnails").(json.Array)
 	for thumbnail in thumbnails {
 		if url, ok := field(thumbnail, "url").(json.String);
 		   ok && strings.has_prefix(string(url), "https://") {
@@ -452,7 +450,9 @@ browse_continuation :: proc(value: json.Value) -> string {
 		   item["menuRenderer"] != nil {return ""}
 		if node := item["continuationItemRenderer"]; node != nil {
 			token, _ := field(
-				field(field(node, "continuationEndpoint"), "continuationCommand"),
+				node,
+				"continuationEndpoint",
+				"continuationCommand",
 				"token",
 			).(json.String)
 			return strings.clone(string(token))
@@ -464,10 +464,8 @@ browse_continuation :: proc(value: json.Value) -> string {
 		}
 		continuations, _ := item["continuations"].(json.Array)
 		for entry in continuations {
-			if token, ok := field(
-				   field(entry, "nextContinuationData"),
-				   "continuation",
-			   ).(json.String); ok {
+			if token, ok := field(entry, "nextContinuationData", "continuation").(json.String);
+			   ok {
 				return strings.clone(string(token))
 			}
 		}

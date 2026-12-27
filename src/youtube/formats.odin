@@ -329,10 +329,10 @@ parse_player :: proc(
 	arena_alloc := mem.dynamic_arena_allocator(&arena)
 	value, err := parse_json(data, &arena)
 	if err != .None {return {}, .Invalid_Response}
-	status, _ := field(field(value, "playabilityStatus"), "status").(json.String)
+	status, _ := field(value, "playabilityStatus", "status").(json.String)
 	if status != "OK" {return {}, .Unavailable}
-	adaptive, _ := field(field(value, "streamingData"), "adaptiveFormats").(json.Array)
-	combined, _ := field(field(value, "streamingData"), "formats").(json.Array)
+	adaptive, _ := field(value, "streamingData", "adaptiveFormats").(json.Array)
+	combined, _ := field(value, "streamingData", "formats").(json.Array)
 	audio_tracks := collect_audio_tracks(adaptive, combined, allow_opus, allow_cipher, arena_alloc)
 	if len(audio_tracks) == 0 {
 		audio_tracks_destroy(&audio_tracks)
@@ -355,10 +355,7 @@ parse_player :: proc(
 			if len(drm) > 0 ||
 			   url == "" ||
 			   !supported_video(codec, int(width), int(height), int(fps), limits) {continue}
-			transfer, _ := field(
-				field(format, "colorInfo"),
-				"transferCharacteristics",
-			).(json.String)
+			transfer, _ := field(format, "colorInfo", "transferCharacteristics").(json.String)
 			transfer_name := strings.trim_prefix(
 				string(transfer),
 				"COLOR_TRANSFER_CHARACTERISTICS_",
