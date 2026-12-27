@@ -10,8 +10,6 @@ import "core:time"
 import sdl "vendor:sdl3"
 
 LOG_MAX_BYTES :: i64(512 * 1024) // 512 KiB per file; 2 files = 1 MiB max in tmpfs RAM.
-LOG_BUFFER_SIZE :: 4096
-LOG_FLUSH_INTERVAL :: 2 * time.Second
 
 app_logger: log.Logger
 
@@ -22,9 +20,6 @@ Rotating_Log :: struct {
 	file:          ^os.File,
 	written:       i64,
 	max_bytes:     i64,
-	buf:           [LOG_BUFFER_SIZE]u8,
-	buf_len:       int,
-	last_flush:    time.Time,
 	mirror_stderr: bool,
 }
 
@@ -95,27 +90,6 @@ rotating_log_rotate_locked :: proc(s: ^Rotating_Log) {
 }
 
 @(private = "file")
-rotating_log_write_bytes_locked :: proc(s: ^Rotating_Log, data: []u8) {
-	if s.file == nil || len(data) == 0 {return}
-	if s.max_bytes > 0 && s.written + i64(len(data)) > s.max_bytes {
-		rotating_log_rotate_locked(s)
-	}
-	if s.file != nil {
-		if n, err := os.write(s.file, data); err == nil {
-			s.written += i64(n)
-		}
-	}
-}
-
-@(private = "file")
-rotating_log_flush_locked :: proc(s: ^Rotating_Log, now: time.Time) {
-	if s.buf_len == 0 {return}
-	rotating_log_write_bytes_locked(s, s.buf[:s.buf_len])
-	s.buf_len = 0
-	s.last_flush = now
-}
-
-@(private = "file")
 rotating_log_write :: proc(
 	data: rawptr,
 	level: log.Level,
@@ -147,26 +121,19 @@ rotating_log_write :: proc(
 		trimmed,
 	)
 
-	sync.mutex_lock(&s.mutex)
-	defer sync.mutex_unlock(&s.mutex)
-
+	sync.guard(&s.mutex)
+	bytes := transmute([]u8)line
 	if s.mirror_stderr {
-		_, _ = os.write(os.stderr, transmute([]u8)line)
+		_, _ = os.write(os.stderr, bytes)
 	}
-	if s.file == nil {return}
-
-	if s.buf_len + len(line) > len(s.buf) {
-		rotating_log_flush_locked(s, now)
+	if s.file == nil || len(bytes) == 0 {return}
+	if s.max_bytes > 0 && s.written + i64(len(bytes)) > s.max_bytes {
+		rotating_log_rotate_locked(s)
 	}
-	if len(line) >= len(s.buf) {
-		rotating_log_write_bytes_locked(s, transmute([]u8)line)
-		s.last_flush = now
-		return
-	}
-	copy(s.buf[s.buf_len:], transmute([]u8)line)
-	s.buf_len += len(line)
-	if level >= .Warning || time.diff(s.last_flush, now) >= LOG_FLUSH_INTERVAL {
-		rotating_log_flush_locked(s, now)
+	if s.file != nil {
+		if n, err := os.write(s.file, bytes); err == nil {
+			s.written += i64(n)
+		}
 	}
 }
 
@@ -180,7 +147,6 @@ rotating_log_init :: proc(
 	s^ = {
 		max_bytes     = max_bytes,
 		mirror_stderr = mirror_stderr,
-		last_flush    = time.now(),
 	}
 	if path != "" {
 		s.path = strings.clone(path)
@@ -191,8 +157,7 @@ rotating_log_init :: proc(
 }
 
 rotating_log_close :: proc(s: ^Rotating_Log) {
-	sync.mutex_lock(&s.mutex)
-	rotating_log_flush_locked(s, time.now())
+	sync.guard(&s.mutex)
 	if s.file != nil {
 		_ = os.close(s.file)
 		s.file = nil
@@ -201,7 +166,6 @@ rotating_log_close :: proc(s: ^Rotating_Log) {
 	delete(s.backup_path)
 	s.path = ""
 	s.backup_path = ""
-	sync.mutex_unlock(&s.mutex)
 }
 
 @(private = "file")
