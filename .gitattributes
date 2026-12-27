@@ -2,4 +2,3 @@
 vendor/** -whitespace
 app/licenses/* -whitespace
 patches/*.patch -whitespace
-src/native/webos-shell-* -whitespace

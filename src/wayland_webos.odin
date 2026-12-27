@@ -4,12 +4,17 @@ package main
 import "base:runtime"
 import "core:c"
 
+WL_Message :: struct {
+	name:      cstring,
+	signature: cstring,
+	types:     [^]^WL_Interface,
+}
 WL_Interface :: struct {
 	name:                  cstring,
 	version, method_count: c.int,
-	methods:               rawptr,
+	methods:               [^]WL_Message,
 	event_count:           c.int,
-	events:                rawptr,
+	events:                [^]WL_Message,
 }
 WL_Registry_Listener :: struct {
 	global:        proc "c" (data, registry: rawptr, name: u32, interface: cstring, version: u32),
@@ -44,15 +49,156 @@ foreign wayland {
 	wl_proxy_marshal :: proc(proxy: rawptr, opcode: u32, #c_vararg args: ..any) ---
 	wl_proxy_marshal_constructor :: proc(proxy: rawptr, opcode: u32, iface: ^WL_Interface, #c_vararg args: ..any) -> rawptr ---
 	wl_proxy_marshal_constructor_versioned :: proc(proxy: rawptr, opcode: u32, iface: ^WL_Interface, version: u32, #c_vararg args: ..any) -> rawptr ---
-	wl_registry_interface, wl_compositor_interface, wl_region_interface: WL_Interface
+	wl_registry_interface, wl_compositor_interface, wl_surface_interface, wl_region_interface: WL_Interface
 	wl_shell_interface, wl_shell_surface_interface, wl_seat_interface: WL_Interface
 }
 
-// Symbols provided by the generated Wayland protocol objects linked into the binary.
-foreign _ {
-	wl_webos_shell_interface, wl_webos_shell_surface_interface: WL_Interface
-	text_model_factory_interface, text_model_interface: WL_Interface
-	wl_webos_foreign_interface, wl_webos_exported_interface: WL_Interface
+// Pure-Odin Wayland protocol descriptors (replaces wayland-scanner C output).
+@(private = "file")
+wl_null_types: [5]^WL_Interface
+
+@(private = "file")
+webos_shell_get_surface_types := [2]^WL_Interface {
+	&wl_webos_shell_surface_interface,
+	&wl_surface_interface,
+}
+@(private = "file")
+wl_webos_shell_requests := [2]WL_Message {
+	{"get_system_pip", "", &wl_null_types[0]},
+	{"get_shell_surface", "no", &webos_shell_get_surface_types[0]},
+}
+wl_webos_shell_interface := WL_Interface {
+	name         = "wl_webos_shell",
+	version      = 1,
+	method_count = len(wl_webos_shell_requests),
+	methods      = &wl_webos_shell_requests[0],
+}
+
+@(private = "file")
+wl_webos_shell_surface_requests := [5]WL_Message {
+	{"set_location_hint", "u", &wl_null_types[0]},
+	{"set_state", "u", &wl_null_types[0]},
+	{"set_property", "ss", &wl_null_types[0]},
+	{"set_key_mask", "u", &wl_null_types[0]},
+	{"set_size", "ii", &wl_null_types[0]},
+}
+@(private = "file")
+wl_webos_shell_surface_events := [5]WL_Message {
+	{"state_changed", "u", &wl_null_types[0]},
+	{"position_changed", "ii", &wl_null_types[0]},
+	{"close", "", &wl_null_types[0]},
+	{"exposed", "a", &wl_null_types[0]},
+	{"state_about_to_change", "u", &wl_null_types[0]},
+}
+wl_webos_shell_surface_interface := WL_Interface {
+	name         = "wl_webos_shell_surface",
+	version      = 1,
+	method_count = len(wl_webos_shell_surface_requests),
+	methods      = &wl_webos_shell_surface_requests[0],
+	event_count  = len(wl_webos_shell_surface_events),
+	events       = &wl_webos_shell_surface_events[0],
+}
+
+@(private = "file")
+text_model_activate_types := [3]^WL_Interface{nil, &wl_seat_interface, &wl_surface_interface}
+@(private = "file")
+text_model_deactivate_types := [1]^WL_Interface{&wl_seat_interface}
+@(private = "file")
+text_model_enter_types := [1]^WL_Interface{&wl_surface_interface}
+@(private = "file")
+text_model_create_types := [1]^WL_Interface{&text_model_interface}
+@(private = "file")
+text_model_requests := [15]WL_Message {
+	{"set_surrounding_text", "suu", &wl_null_types[0]},
+	{"activate", "uoo", &text_model_activate_types[0]},
+	{"deactivate", "o", &text_model_deactivate_types[0]},
+	{"reset", "u", &wl_null_types[0]},
+	{"set_cursor_rectangle", "iiii", &wl_null_types[0]},
+	{"set_content_type", "uu", &wl_null_types[0]},
+	{"set_enter_key_type", "u", &wl_null_types[0]},
+	{"invoke_action", "uu", &wl_null_types[0]},
+	{"commit", "", &wl_null_types[0]},
+	{"set_max_text_length", "u", &wl_null_types[0]},
+	{"set_platform_data", "s", &wl_null_types[0]},
+	{"show_input_panel", "", &wl_null_types[0]},
+	{"hide_input_panel", "", &wl_null_types[0]},
+	{"set_input_panel_rect", "iiuu", &wl_null_types[0]},
+	{"reset_input_panel_rect", "", &wl_null_types[0]},
+}
+@(private = "file")
+text_model_events := [12]WL_Message {
+	{"commit_string", "us", &wl_null_types[0]},
+	{"preedit_string", "uss", &wl_null_types[0]},
+	{"delete_surrounding_text", "uiu", &wl_null_types[0]},
+	{"cursor_position", "uii", &wl_null_types[0]},
+	{"preedit_styling", "uuuu", &wl_null_types[0]},
+	{"preedit_cursor", "ui", &wl_null_types[0]},
+	{"modifiers_map", "a", &wl_null_types[0]},
+	{"keysym", "uuuuu", &wl_null_types[0]},
+	{"enter", "o", &text_model_enter_types[0]},
+	{"leave", "", &wl_null_types[0]},
+	{"input_panel_state", "u", &wl_null_types[0]},
+	{"input_panel_rect", "iiuu", &wl_null_types[0]},
+}
+text_model_interface := WL_Interface {
+	name         = "text_model",
+	version      = 1,
+	method_count = len(text_model_requests),
+	methods      = &text_model_requests[0],
+	event_count  = len(text_model_events),
+	events       = &text_model_events[0],
+}
+@(private = "file")
+text_model_factory_requests := [1]WL_Message {
+	{"create_text_model", "n", &text_model_create_types[0]},
+}
+text_model_factory_interface := WL_Interface {
+	name         = "text_model_factory",
+	version      = 1,
+	method_count = len(text_model_factory_requests),
+	methods      = &text_model_factory_requests[0],
+}
+
+@(private = "file")
+webos_foreign_export_types := [3]^WL_Interface {
+	&wl_webos_exported_interface,
+	&wl_surface_interface,
+	nil,
+}
+@(private = "file")
+webos_exported_regions_types := [3]^WL_Interface {
+	&wl_region_interface,
+	&wl_region_interface,
+	&wl_region_interface,
+}
+@(private = "file")
+wl_webos_foreign_requests := [3]WL_Message {
+	{"destroy", "", &wl_null_types[0]},
+	{"export_element", "nou", &webos_foreign_export_types[0]},
+	{"import_element", "nsu", &wl_null_types[0]},
+}
+wl_webos_foreign_interface := WL_Interface {
+	name         = "wl_webos_foreign",
+	version      = 1,
+	method_count = len(wl_webos_foreign_requests),
+	methods      = &wl_webos_foreign_requests[0],
+}
+@(private = "file")
+wl_webos_exported_requests := [4]WL_Message {
+	{"destroy", "", &wl_null_types[0]},
+	{"set_exported_window", "oo", &webos_exported_regions_types[0]},
+	{"set_crop_region", "ooo", &webos_exported_regions_types[0]},
+	{"set_property", "ss", &wl_null_types[0]},
+}
+@(private = "file")
+wl_webos_exported_events := [1]WL_Message{{"window_id_assigned", "su", &wl_null_types[0]}}
+wl_webos_exported_interface := WL_Interface {
+	name         = "wl_webos_exported",
+	version      = 1,
+	method_count = len(wl_webos_exported_requests),
+	methods      = &wl_webos_exported_requests[0],
+	event_count  = len(wl_webos_exported_events),
+	events       = &wl_webos_exported_events[0],
 }
 
 wl_display_get_registry :: proc "contextless" (display: rawptr) -> rawptr {

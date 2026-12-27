@@ -42,27 +42,8 @@ mkdir -p "$work" "$stage"
 "$WEBOS_ODIN" build src -target:linux_arm32 -microarch:cortex-a9 \
 	-build-mode:obj -use-single-module -out:"$work/leantube.o" "${odin_flags[@]}" \
 	-define:APP_ID="$app_id" -define:APP_VERSION="$app_version"
-scanner="$WEBOS_SDK/bin/wayland-scanner"
-for entry in text:vendor/webos-text/text.xml webos-foreign:vendor/webos-foreign/webos-foreign.xml; do
-	base=${entry%%:*}
-	protocol=${entry#*:}
-	source="$work/$base-protocol.c"
-	if [[ ! -f "$source" || "$protocol" -nt "$source" || "$scanner" -nt "$source" ]]; then
-		"$scanner" private-code "$protocol" "$source"
-	fi
-done
 cpu=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)
-read -r -a cflags <<<"$("$pkg" --cflags luna-service2 glib-2.0 wayland-client)"
 read -r -a libs <<<"$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
-# Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
-objects=()
-for source in src/native/webos-shell-protocol.c \
-	"$work/text-protocol.c" "$work/webos-foreign-protocol.c"; do
-	name=${source##*/}
-	object="$work/${name%.c}.o"
-	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" -o "$object"
-	objects+=("$object")
-done
 prefix="$WEBOS_PLATFORM/reader-ffmpeg"
 if [[ ! -f "$prefix/lib/libavformat.so.63" ]]; then
 	printf 'run just setup to build the native playback libraries\n' >&2
@@ -82,7 +63,7 @@ ccache "$cxx" -shared -fPIC -std=c++11 -O2 "${cpu[@]}" \
 reader_libraries=(-L"$prefix/lib" -lavformat -lavcodec -lavutil -L"$work" -lplayerAPIs_C)
 # The ELF loader expands $ORIGIN on the TV, not this shell.
 # shellcheck disable=SC2016
-"$cc" "$work/leantube.o" "${objects[@]}" "${cpu[@]}" "${reader_libraries[@]}" \
+"$cc" "$work/leantube.o" "${cpu[@]}" "${reader_libraries[@]}" \
 	-L"$WEBOS_PLATFORM/runtime" -Wl,-rpath-link,"$sysroot/usr/lib" \
 	-l:libSDL3.so.0 -l:libSDL3_ttf.so.0 -l:libSDL3_image.so.0 \
 	"${libs[@]}" -Wl,--allow-shlib-undefined \
