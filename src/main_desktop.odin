@@ -178,13 +178,7 @@ run_desktop :: proc(renderer: ^sdl.Renderer) {
 			}
 		}
 		if return_to_grid {stop_playback()}
-		apply_pending_quality(renderer)
-		poll_network(renderer)
-		poll_card_press(sdl.GetTicks())
-		poll_login_tick()
-		apply_pending_seek(sdl.GetTicks())
-		expire_player_controls()
-		expire_toast(sdl.GetTicks())
+		poll_app_tick(renderer, sdl.GetTicks())
 		if timeline.seek_target_ms >= 0 {
 			timeline.position_ms = timeline.seek_target_ms
 			model.seek_done(&timeline)

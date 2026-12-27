@@ -38,6 +38,17 @@ next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = fa
 	return timeout
 }
 
+// Shared per-frame bookkeeping across desktop, webOS, and Android event loops.
+poll_app_tick :: proc(renderer: ^sdl.Renderer, now: u64) {
+	apply_pending_quality(renderer)
+	poll_network(renderer)
+	poll_card_press(now)
+	poll_login_tick()
+	apply_pending_seek(now)
+	expire_player_controls()
+	expire_toast(now)
+}
+
 handle_event :: proc(renderer: ^sdl.Renderer, event: sdl.Event) -> (wheel: f32) {
 	#partial switch event.type {
 	case .QUIT:

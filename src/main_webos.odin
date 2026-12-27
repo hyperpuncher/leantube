@@ -185,17 +185,11 @@ main :: proc() {
 				if !sdl.PollEvent(&event) {break}
 			}
 		}
-		apply_pending_quality(renderer)
-		poll_network(renderer)
 		poll_player()
-		poll_card_press(sdl.GetTicks())
-		poll_login_tick()
-		apply_pending_seek(sdl.GetTicks())
+		now := sdl.GetTicks()
+		poll_app_tick(renderer, now)
 		auto_skip_sponsor()
 		write_control_state()
-		expire_player_controls()
-		now := sdl.GetTicks()
-		expire_toast(now)
 		frame_dt := f32(min(now - previous_frame, 50)) / 1000
 		previous_frame = now
 		if !window_visible {running = false}
