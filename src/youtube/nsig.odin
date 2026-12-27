@@ -1,4 +1,3 @@
-#+build !wasi
 package youtube
 
 import qjs "../../vendor/quickjs"

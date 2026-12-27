@@ -1,4 +1,3 @@
-#+build !wasi
 package main
 
 import "./http"

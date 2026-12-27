@@ -1,5 +1,4 @@
 #+test
-#+build !wasi
 package youtube
 
 import "core:strings"
