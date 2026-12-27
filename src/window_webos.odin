@@ -55,6 +55,10 @@ registry_add :: proc "c" (data, registry: rawptr, name: u32, interface: cstring,
 		window_shell = wl_registry_bind(registry, name, &wl_webos_shell_interface, 1)
 	case "text_model_factory":
 		keyboard_factory = wl_registry_bind(registry, name, &text_model_factory_interface, 1)
+	case "wl_compositor":
+		foreign_compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 1)
+	case "wl_webos_foreign":
+		foreign_global = wl_registry_bind(registry, name, &wl_webos_foreign_interface, 1)
 	case "wl_seat":
 		if keyboard_seat == nil {
 			keyboard_seat = wl_registry_bind(registry, name, &wl_seat_interface, 1)
@@ -115,11 +119,14 @@ raise_window :: proc() {
 
 close_window :: proc() {
 	close_keyboard()
-	proxies := [5]rawptr {
+	lt_unexport_window()
+	proxies := [7]rawptr {
 		window_shell_surface,
 		window_role_surface,
 		window_role_shell,
 		window_shell,
+		foreign_global,
+		foreign_compositor,
 		window_registry,
 	}
 	for proxy in proxies {
@@ -127,5 +134,6 @@ close_window :: proc() {
 	}
 	window_shell_surface, window_role_surface = nil, nil
 	window_role_shell, window_shell, window_registry = nil, nil, nil
+	foreign_global, foreign_compositor = nil, nil
 	window_display, window_surface = nil, nil
 }

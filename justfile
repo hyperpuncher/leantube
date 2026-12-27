@@ -161,7 +161,7 @@ fmt:
 	odinfmt tests -w
 	odinfmt vendor/quickjs -w
 	shfmt -w scripts packaging tests
-	clang-format -i src/native/bridge.c src/native/foreign.c tests/native/fixture.c
+	clang-format -i tests/native/fixture.c
 	bun fmt
 
 # Provision the toolchain, then build native libraries. No TV access.

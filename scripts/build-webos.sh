@@ -46,27 +46,21 @@ scanner="$WEBOS_SDK/bin/wayland-scanner"
 for entry in text:vendor/webos-text/text.xml webos-foreign:vendor/webos-foreign/webos-foreign.xml; do
 	base=${entry%%:*}
 	protocol=${entry#*:}
-	header="$work/$base-client-protocol.h"
 	source="$work/$base-protocol.c"
-	for generated in "$header" "$source"; do
-		if [[ ! -f "$generated" || "$protocol" -nt "$generated" || "$scanner" -nt "$generated" ]]; then
-			"$scanner" client-header "$protocol" "$header"
-			"$scanner" private-code "$protocol" "$source"
-			break
-		fi
-	done
+	if [[ ! -f "$source" || "$protocol" -nt "$source" || "$scanner" -nt "$source" ]]; then
+		"$scanner" private-code "$protocol" "$source"
+	fi
 done
 cpu=(-march=armv7-a -mfpu=neon -mfloat-abi=softfp)
 read -r -a cflags <<<"$("$pkg" --cflags luna-service2 glib-2.0 wayland-client)"
 read -r -a libs <<<"$("$pkg" --libs luna-service2 glib-2.0 wayland-client)"
 # Keep the C dependencies optimized in both modes. Ccache tracks their inputs.
 objects=()
-for source in src/native/bridge.c src/native/webos-shell-protocol.c \
-	src/native/foreign.c "$work/text-protocol.c" "$work/webos-foreign-protocol.c"; do
+for source in src/native/webos-shell-protocol.c \
+	"$work/text-protocol.c" "$work/webos-foreign-protocol.c"; do
 	name=${source##*/}
 	object="$work/${name%.c}.o"
-	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" \
-		-Isrc/native -I"$work" -o "$object"
+	ccache "$cc" -c "$source" -std=c11 -O2 "${cpu[@]}" "${cflags[@]}" -o "$object"
 	objects+=("$object")
 done
 prefix="$WEBOS_PLATFORM/reader-ffmpeg"
