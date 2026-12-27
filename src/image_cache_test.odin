@@ -137,9 +137,7 @@ cached_card_images_keep_card_order_after_worker_restart_without_network :: proc(
 	defer {auth_directory = saved_directory}
 	cache_directory := fmt.aprintf("%s/.cache/images", directory)
 	defer delete(cache_directory)
-	cache_path := strings.clone_to_cstring(cache_directory)
-	defer delete(cache_path)
-	if !testing.expect(t, sdl.CreateDirectory(cache_path)) {return}
+	if !testing.expect(t, os.make_directory_all(cache_directory) == nil) {return}
 	cache := Image_Cache {
 		directory     = cache_directory,
 		maximum_bytes = IMAGE_CACHE_BYTES,

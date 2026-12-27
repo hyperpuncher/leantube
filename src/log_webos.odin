@@ -17,7 +17,7 @@ setup_logging :: proc() {
 		posix.dup2(log, posix.STDERR_FILENO)
 		posix.close(log)
 	}
-	pid := fmt.aprintf("%d\n", posix.getpid())
+	pid := fmt.aprintf("%d\n", os.get_pid())
 	defer delete(pid)
 	_ = os.write_entire_file(APP_TEMP_PREFIX + ".pid", pid)
 }

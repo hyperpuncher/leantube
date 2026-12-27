@@ -125,7 +125,11 @@ save_config :: proc() -> bool {
 	return write_atomic_file(path, data)
 }
 
-write_atomic_file :: proc(path: string, data: []u8) -> bool {
+write_atomic_file :: proc(
+	path: string,
+	data: []u8,
+	perm: os.Permissions = os.Permissions_Default_File,
+) -> bool {
 	if dir := filepath.dir(path); dir != "" && dir != "." {
 		_ = os.make_directory_all(dir)
 	}
@@ -133,7 +137,7 @@ write_atomic_file :: proc(path: string, data: []u8) -> bool {
 	defer delete(temporary)
 	_ = os.remove(temporary)
 	defer os.remove(temporary)
-	if os.write_entire_file(temporary, data) != nil {return false}
+	if os.write_entire_file(temporary, data, perm) != nil {return false}
 	return os.rename(temporary, path) == nil
 }
 

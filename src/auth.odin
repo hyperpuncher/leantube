@@ -3,7 +3,6 @@ package main
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:strings"
 
 Auth_Token :: struct {
@@ -52,24 +51,7 @@ save_auth :: proc() -> bool {
 	data, error := json.marshal(store)
 	if error != nil {return false}
 	defer delete(data)
-	if dir := filepath.dir(path); dir != "" && dir != "." {
-		_ = os.make_directory_all(dir)
-	}
-	// Replace only after the private staging file has been written and closed.
-	temporary := strings.concatenate({path, ".new"})
-	defer delete(temporary)
-	_ = os.remove(temporary)
-	defer os.remove(temporary)
-	file, open_error := os.open(
-		temporary,
-		{.Create, .Write, .Excl},
-		os.Permissions{.Read_User, .Write_User},
-	)
-	if open_error != nil {return false}
-	written, write_error := os.write(file, data)
-	close_error := os.close(file)
-	if write_error != nil || written != len(data) || close_error != nil {return false}
-	return os.rename(temporary, path) == nil
+	return write_atomic_file(path, data, {.Read_User, .Write_User})
 }
 
 free_auth_token :: proc(token: ^Auth_Token) {

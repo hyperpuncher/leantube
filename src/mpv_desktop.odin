@@ -12,7 +12,6 @@ import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:time"
 import sdl "vendor:sdl3"
 
@@ -568,7 +567,7 @@ play_mpv_stream :: proc(
 	}
 	defer if drm_mode_owned {delete(drm_mode)}
 	defer if kms {
-		_ = posix.unsetenv("MPV_DRM_HDR10")
+		_ = os.unset_env("MPV_DRM_HDR10")
 		run_chvt("1")
 	}
 
@@ -600,7 +599,7 @@ play_mpv_stream :: proc(
 
 	if kms {
 		if is_pq {
-			_ = posix.setenv("MPV_DRM_HDR10", "1", true)
+			_ = os.set_env("MPV_DRM_HDR10", "1")
 			_ = mpv_set_option_string(mpv, "target-trc", "pq")
 			_ = mpv_set_option_string(mpv, "target-prim", "bt.2020")
 			_ = mpv_set_option_string(mpv, "target-peak", "1000")

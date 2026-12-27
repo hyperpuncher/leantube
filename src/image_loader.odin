@@ -1,4 +1,3 @@
-#+build !wasi
 package main
 
 import "./http"
@@ -6,6 +5,7 @@ import yt "./youtube"
 import "base:runtime"
 import "core:fmt"
 import "core:log"
+import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:thread"
@@ -52,9 +52,8 @@ start_image_loader :: proc() -> bool {
 		directory     = image_loader.directory,
 		maximum_bytes = IMAGE_CACHE_BYTES,
 	}
-	path := strings.clone_to_cstring(image_loader.directory)
-	defer delete(path)
-	if !sdl.CreateDirectory(path) || !trim_image_cache(image_loader.cache) {
+	if os.make_directory_all(image_loader.directory) != nil ||
+	   !trim_image_cache(image_loader.cache) {
 		log.warn("image cache is unavailable")
 	}
 	for &worker in image_loader.threads {

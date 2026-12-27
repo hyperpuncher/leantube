@@ -6,7 +6,6 @@ import queue "core:container/queue"
 import "core:encoding/json"
 import "core:os"
 import "core:sync"
-import "core:sys/posix"
 import sdl "vendor:sdl3"
 
 CONTROL_STATE :: APP_TEMP_PREFIX + "-state.json"
@@ -65,7 +64,7 @@ write_control_state :: proc(stopped: bool = false) {
 		last_transition:                                         Player_Transition,
 		frames_presented, frames_dropped:                        i64,
 	} {
-		pid                = int(posix.getpid()),
+		pid                = os.get_pid(),
 		version            = APP_VERSION,
 		command_elapsed_ms = now - control_started_at,
 		phase              = "idle",
@@ -112,7 +111,5 @@ write_control_state :: proc(stopped: bool = false) {
 	if err != nil {return}
 	defer delete(bytes)
 	// Atomic replacement keeps readers from seeing partial JSON.
-	if os.write_entire_file(CONTROL_STATE + ".new", bytes, {.Read_User, .Write_User}) == nil {
-		_ = os.rename(CONTROL_STATE + ".new", CONTROL_STATE)
-	}
+	_ = write_atomic_file(CONTROL_STATE, bytes, {.Read_User, .Write_User})
 }
