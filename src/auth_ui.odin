@@ -33,7 +33,8 @@ set_account_avatar :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface, url: 
 start_login :: proc(add := false) {
 	if auth.login_screen || (auth.signed_in && !add) {return}
 	auth.login_add_account = add
-	auth.login_retry_selected = false
+	auth.login_selected = 0
+	auth.login_copied_until = 0
 	auth.login_screen = true
 	auth.login_waiting = true
 	auth.login_next_poll = 0
@@ -48,6 +49,10 @@ start_login :: proc(add := false) {
 }
 
 poll_login_tick :: proc() {
+	if auth.login_copied_until != 0 && sdl.GetTicks() >= auth.login_copied_until {
+		auth.login_copied_until = 0
+		dirty = true
+	}
 	if !auth.login_screen || auth.login_waiting || auth.login_next_poll == 0 {return}
 	if sdl.GetTicks() < auth.login_next_poll {return}
 	auth.login_waiting = true
@@ -174,12 +179,193 @@ retry_login :: proc() {
 	start_login(add)
 }
 
+login_can_open_browser :: proc() -> bool {
+	return auth.login_url != "" && auth.login_code != "" && platform_has_browser()
+}
+
+login_action_count :: proc() -> int {
+	return 1 + int(login_can_open_browser()) + int(login_failed())
+}
+
+copy_login_code :: proc() {
+	if auth.login_code == "" {return}
+	if sdl.SetClipboardText(strings.clone_to_cstring(auth.login_code, context.temp_allocator)) {
+		auth.login_copied_until = sdl.GetTicks() + 1500
+		dirty = true
+	}
+}
+
+open_login_browser :: proc() {
+	if !login_can_open_browser() {return}
+	sep := strings.contains_rune(auth.login_url, '?') ? "&" : "?"
+	target := fmt.ctprintf("%s%suser_code=%s", auth.login_url, sep, auth.login_code)
+	if !sdl.OpenURL(target) {
+		show_notice("Could not open browser")
+	}
+}
+
+login_status_row :: proc(center: bool = true) {
+	if auth.login_message == "" {return}
+	if clay.UI(clay.ID("login-status"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingGrow({}), height = clay.SizingFit({min = scaled(36)})},
+			layoutDirection = .LeftToRight,
+			childAlignment = {x = center ? .Center : .Left, y = .Center},
+			childGap = spacing(10),
+		},
+	},
+	) {
+		if auth.login_code != "" && !login_failed() {icon(.Spinner, 22)}
+		label(auth.login_message, .Caption, login_failed() ? COLOR_ACCENT : COLOR_MUTED, .Words)
+	}
+}
+
+login_code_box :: proc(full_width: bool, show_copy: bool, large: bool = false) {
+	has_code := auth.login_code != ""
+	loading := !has_code && !login_failed()
+	if !has_code && !loading {return}
+	hovered := has_code && pointer_hovered(clay.ID("login-code"))
+	copied := has_code && auth.login_copied_until > sdl.GetTicks()
+	h := scaled(large ? 76 : 64)
+	if clay.UI(clay.ID("login-code"))(
+	{
+		layout = {
+			sizing = {
+				width = full_width ? clay.SizingGrow({}) : clay.SizingFit({min = scaled(240)}),
+				height = clay.SizingFixed(h),
+			},
+			padding = clay.PaddingAll(1),
+		},
+		backgroundColor = hovered || copied ? COLOR_TEXT : COLOR_BORDER,
+		cornerRadius = clay.CornerRadiusAll(scaled(14)),
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				layoutDirection = .LeftToRight,
+				padding = padding(20, show_copy ? 16 : 20, 0, 0),
+				childGap = spacing(16),
+				childAlignment = {x = .Center, y = .Center},
+			},
+			backgroundColor = hovered ? COLOR_HOVER : COLOR_SURFACE,
+			cornerRadius = clay.CornerRadiusAll(max(0, scaled(14) - 1)),
+		},
+		) {
+			if has_code {
+				label(auth.login_code, .Heading)
+				if show_copy {
+					if full_width {
+						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+					}
+					if copied {
+						icon(.Check, 22)
+					} else {
+						icon(.Copy, 22, hovered ? nil : &TINT_MUTED)
+					}
+				}
+			} else {
+				icon(.Spinner, 24)
+			}
+		}
+	}
+}
+
+login_actions_group :: proc(horizontal: bool, full_width: bool) {
+	browser := login_can_open_browser()
+	selected_action := clamp(auth.login_selected, 0, login_action_count() - 1)
+	if clay.UI()(
+	{
+		layout = {
+			layoutDirection = horizontal ? .LeftToRight : .TopToBottom,
+			childGap = spacing(12),
+			childAlignment = {y = .Center},
+			sizing = {width = clay.SizingGrow({})},
+		},
+	},
+	) {
+		if browser {
+			login_action(
+				"login-browser",
+				"Open in browser",
+				selected_action == 0,
+				primary = true,
+				full_width = full_width,
+			)
+		}
+		search_idx := int(browser)
+		login_action(
+			"login-search",
+			auth.signed_in ? "Cancel" : "Search without signing in",
+			selected_action == search_idx,
+			primary = !browser,
+			subtle = browser,
+			full_width = full_width,
+		)
+		if login_failed() {
+			login_action(
+				"login-retry",
+				"Try again",
+				selected_action == search_idx + 1,
+				full_width = full_width,
+			)
+		}
+	}
+}
+
+@(private = "file")
+login_heading :: proc() {
+	label(
+		auth.login_add_account ? "Add your account" : "Sign in to YouTube",
+		.Title,
+		wrap = .Words,
+	)
+}
+
+@(private = "file")
+login_prompt_url :: proc(browser: bool) {
+	label(
+		browser ? "Continue in your browser, or open" : "Scan the QR code, or open",
+		.Small,
+		COLOR_MUTED,
+		.Words,
+	)
+	label("google.com/device", .Body)
+}
+
+@(private = "file")
+login_code_section :: proc(browser, full_width, large: bool) {
+	if clay.UI()(
+	{
+		layout = {
+			sizing = {width = clay.SizingGrow({})},
+			layoutDirection = .TopToBottom,
+			childGap = spacing(10),
+		},
+	},
+	) {
+		login_prompt_url(browser)
+		login_code_box(full_width, browser && auth.login_code != "", large = large)
+	}
+}
+
 login_layout :: proc() {
-	portrait := mobile_portrait()
-	pad := u16(portrait ? 20 : 48)
-	width := min(scaled(1200), safe_width() - scaled(portrait ? 40 : 128))
-	stacked := view.width < scaled(1000)
-	qr_size := scaled(stacked ? 256 : 400)
+	browser := platform_has_browser()
+	portrait := view.height > view.width
+	phone_p := portrait && view.mobile
+	short_landscape := mobile_landscape() || (!portrait && view.height < scaled(680))
+	show_qr := !browser || (!portrait && !short_landscape && view.width >= scaled(1000))
+	pad := u16(portrait || short_landscape ? 24 : 48)
+	max_w :=
+		show_qr ? scaled(browser ? 1120 : 1240) : (short_landscape ? scaled(920) : scaled(500))
+	width := min(max_w, safe_width() - scaled(portrait || short_landscape ? 48 : 128))
+	qr_max := f32(browser ? 380 : 460)
+	qr_size := scaled(
+		clamp(safe_height() * (browser ? 0.45 : 0.55) / max(view.scale, 0.5), f32(260), qr_max),
+	)
+
 	if clay.UI(clay.ID("login-root"))(
 	{
 		layout = {
@@ -192,170 +378,176 @@ login_layout :: proc() {
 		if clay.UI(clay.ID("login-content"))(
 		{
 			layout = {
-				sizing = {width = clay.SizingFixed(width)},
-				layoutDirection = stacked ? .TopToBottom : .LeftToRight,
-				childGap = spacing(stacked ? 32 : 96),
+				sizing = {
+					width = clay.SizingFixed(width),
+					height = phone_p ? clay.SizingGrow({}) : clay.SizingFit({}),
+				},
+				layoutDirection = show_qr || short_landscape ? .LeftToRight : .TopToBottom,
+				childGap = spacing(show_qr ? 80 : (short_landscape ? 40 : 20)),
 				childAlignment = {x = .Center, y = .Center},
 			},
 		},
 		) {
-			if clay.UI(clay.ID("login-instructions"))(
-			{
-				layout = {
-					sizing = {width = clay.SizingGrow({})},
-					layoutDirection = .TopToBottom,
-					childGap = spacing(stacked ? 16 : 24),
-				},
-			},
-			) {
-				label(
-					auth.login_add_account ? "Add your account" : "Sign in to YouTube",
-					.Title,
-					wrap = .Words,
-				)
-				label(
-					"Your subscriptions and saved videos, ready to watch.",
-					.Small,
-					COLOR_MUTED,
-					.Words,
-				)
-				if clay.UI()(
+			if short_landscape && !show_qr {
+				if clay.UI(clay.ID("login-instructions"))(
 				{
 					layout = {
 						sizing = {width = clay.SizingGrow({})},
 						layoutDirection = .TopToBottom,
-						childGap = spacing(12),
-						padding = padding(0, 0, 12, 12),
+						childGap = spacing(10),
 					},
 				},
 				) {
-					label("Scan the QR code with your phone.", .Body, wrap = .Words)
-					label("Or open the link and enter this code:", .Small, COLOR_MUTED, .Words)
-					label("google.com/device", .Body)
-					if clay.UI(clay.ID("login-code"))(
+					login_heading()
+					login_prompt_url(true)
+					login_status_row(false)
+				}
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {width = clay.SizingFixed(min(scaled(360), width * 0.48))},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(12),
+					},
+				},
+				) {
+					login_code_box(true, auth.login_code != "")
+					login_actions_group(false, true)
+				}
+			} else if phone_p && browser {
+				if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
+				if clay.UI(clay.ID("login-instructions"))(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(16),
+					},
+				},
+				) {
+					login_heading()
+					login_code_section(true, true, false)
+					login_status_row(false)
+				}
+				if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
+				login_actions_group(false, true)
+			} else if portrait && browser {
+				if clay.UI(clay.ID("login-instructions"))(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(18),
+					},
+				},
+				) {
+					login_heading()
+					login_code_section(true, true, false)
+					login_actions_group(false, true)
+					login_status_row(true)
+				}
+			} else {
+				if clay.UI(clay.ID("login-instructions"))(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(18),
+					},
+				},
+				) {
+					login_heading()
+					login_code_section(browser, false, !browser)
+					login_actions_group(true, false)
+					login_status_row(false)
+				}
+				if show_qr {
+					if clay.UI(clay.ID("login-scan"))(
 					{
 						layout = {
-							sizing = {height = clay.SizingFixed(scaled(64))},
-							padding = clay.PaddingAll(1),
+							sizing = {
+								width = clay.SizingFixed(qr_size),
+								height = clay.SizingFixed(qr_size),
+							},
+							childAlignment = {x = .Center, y = .Center},
 						},
-						backgroundColor = auth.login_code != "" ? COLOR_BORDER : clay.Color{},
-						cornerRadius = clay.CornerRadiusAll(scaled(14)),
 					},
 					) {
-						if auth.login_code != "" {
-							if clay.UI()(
-							{
-								layout = {
-									sizing = {height = clay.SizingGrow({})},
-									padding = padding(20, 20, 0, 0),
-									childAlignment = {x = .Center, y = .Center},
-								},
-								backgroundColor = COLOR_SURFACE,
-								cornerRadius = clay.CornerRadiusAll(max(0, scaled(14) - 1)),
-							},
-							) {label(auth.login_code, .Heading)}
-						}
-					}
-				}
-				if clay.UI()(
-				{
-					layout = {
-						layoutDirection = .TopToBottom,
-						childGap = spacing(12),
-						sizing = {width = clay.SizingGrow({})},
-					},
-				},
-				) {
-					login_action(
-						"login-search",
-						auth.signed_in ? "Cancel" : "Search without signing in",
-						!auth.login_retry_selected,
-					)
-					if login_failed() {
-						login_action("login-retry", "Try again", auth.login_retry_selected)
-					}
-				}
-				if !touch_mode {
-					label(
-						auth.signed_in ? "Press Back to cancel" : "Press Back to search without an account",
-						.Caption,
-						COLOR_MUTED,
-					)
-				}
-			}
-			if clay.UI(clay.ID("login-scan"))(
-			{
-				layout = {
-					sizing = {width = clay.SizingFixed(qr_size)},
-					layoutDirection = .TopToBottom,
-					childGap = spacing(24),
-					childAlignment = {x = .Center},
-				},
-			},
-			) {
-				if clay.UI(clay.ID("login-qr-frame"))(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingFixed(qr_size),
-							height = clay.SizingFixed(qr_size),
-						},
-						childAlignment = {x = .Center, y = .Center},
-						padding = clay.PaddingAll(spacing(16)),
-					},
-					backgroundColor = auth.login_qr != nil ? clay.Color{255, 255, 255, 255} : COLOR_SURFACE,
-					cornerRadius = clay.CornerRadiusAll(scaled(24)),
-				},
-				) {
-					if auth.login_qr != nil {
-						if clay.UI(clay.ID("login-qr"))(
+						if clay.UI(clay.ID("login-qr-frame"))(
 						{
 							layout = {
 								sizing = {
-									width = clay.SizingFixed(qr_size - scaled(32)),
-									height = clay.SizingFixed(qr_size - scaled(32)),
+									width = clay.SizingFixed(qr_size),
+									height = clay.SizingFixed(qr_size),
 								},
+								childAlignment = {x = .Center, y = .Center},
+								padding = clay.PaddingAll(spacing(8)),
 							},
-							image = {imageData = rawptr(auth.login_qr)},
+							backgroundColor = auth.login_qr != nil ? clay.Color{255, 255, 255, 255} : COLOR_SURFACE,
+							cornerRadius = clay.CornerRadiusAll(scaled(20)),
 						},
-						) {}
-					} else if !login_failed() {
-						icon(.Spinner)
-					} else {icon(.Account, 64)}
-				}
-				if clay.UI(clay.ID("login-status"))(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingGrow({}),
-							height = clay.SizingFixed(scaled(64)),
-						},
-						childAlignment = {x = .Center, y = .Top},
-						childGap = spacing(12),
-					},
-				},
-				) {
-					if auth.login_code != "" && !login_failed() {icon(.Spinner, 24)}
-					label(auth.login_message, .Caption, COLOR_MUTED, .Words)
+						) {
+							if auth.login_qr != nil {
+								if clay.UI(clay.ID("login-qr"))(
+								{
+									layout = {
+										sizing = {
+											width = clay.SizingFixed(qr_size - scaled(16)),
+											height = clay.SizingFixed(qr_size - scaled(16)),
+										},
+									},
+									image = {imageData = rawptr(auth.login_qr)},
+								},
+								) {}
+							} else if !login_failed() {
+								icon(.Spinner)
+							} else {icon(.Account, 64)}
+						}
+					}
 				}
 			}
 		}
 	}
 }
 
-login_action :: proc(id, text: string, selected: bool) {
-	active := (!touch_mode && selected) || pointer_hovered(clay.ID(id))
+login_action :: proc(
+	id, text: string,
+	selected: bool,
+	primary: bool = false,
+	subtle: bool = false,
+	full_width: bool = false,
+) {
+	hovered := pointer_hovered(clay.ID(id))
+	active := (!touch_mode && selected) || (touch_mode && primary)
+	bg := clay.Color{}
+	fg := COLOR_TEXT
+	if active {
+		bg = COLOR_TEXT
+		fg = COLOR_BACKGROUND
+	} else if hovered {
+		bg = COLOR_HOVER
+		fg = COLOR_TEXT
+	} else if subtle {
+		bg = {}
+		fg = COLOR_MUTED
+	} else {
+		bg = COLOR_SURFACE
+		fg = COLOR_TEXT
+	}
 	if clay.UI(clay.ID(id))(
 	{
 		layout = {
-			sizing = {height = clay.SizingFixed(scaled(64))},
+			sizing = {
+				width = full_width ? clay.SizingGrow({}) : clay.SizingFit({}),
+				height = clay.SizingFixed(scaled(60)),
+			},
 			padding = padding(24, 24, 0, 0),
 			childAlignment = {x = .Center, y = .Center},
 		},
-		backgroundColor = active ? COLOR_TEXT : COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(32)),
+		backgroundColor = bg,
+		cornerRadius = clay.CornerRadiusAll(scaled(30)),
 	},
-	) {label(text, .Small, active ? COLOR_BACKGROUND : COLOR_TEXT)}
+	) {label(text, .Small, fg)}
 }
 
 account_button :: proc(compact: bool = false, size: f32 = 56) {

@@ -33,6 +33,7 @@ Icon :: enum {
 	Move_Vertical,
 	Maximize,
 	Minimize,
+	Copy,
 }
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
@@ -61,6 +62,7 @@ ICON_DATA :: [Icon][]u8 {
 	.Move_Vertical     = #load("../app/icons/move-vertical.svg"),
 	.Maximize          = #load("../app/icons/maximize.svg"),
 	.Minimize          = #load("../app/icons/minimize.svg"),
+	.Copy              = #load("../app/icons/copy.svg"),
 }
 
 

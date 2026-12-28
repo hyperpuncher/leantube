@@ -13,6 +13,8 @@ DESKTOP_PLAYER_RECOVERIES :: 2
 desktop_recoveries: int
 desktop_recovery_at: u64
 desktop_is_tv: bool
+
+platform_has_browser :: proc() -> bool {return !desktop_is_tv}
 desktop_window: ^sdl.Window
 desktop_fullscreen_available: bool
 desktop_fullscreen: bool

@@ -69,6 +69,8 @@ M_TRIM_THRESHOLD :: c.int(-1)
 M_MMAP_THRESHOLD :: c.int(-3)
 M_ARENA_MAX :: c.int(-8)
 
+platform_has_browser :: proc() -> bool {return false}
+
 main :: proc() {
 	// Cap glibc per-thread arenas and mmap large decode buffers so freed surfaces return to the OS.
 	_ = mallopt(M_ARENA_MAX, 2)

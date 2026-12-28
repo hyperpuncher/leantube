@@ -202,6 +202,8 @@ controls_pointer :: proc(
 	dirty = true
 	if auth.login_screen {
 		if activate {
+			if pointer_hit(clay.ID("login-code")) {copy_login_code()}
+			if pointer_hit(clay.ID("login-browser")) {open_login_browser()}
 			if pointer_hit(clay.ID("login-search")) {
 				leave_login(sdl.GetRenderWindow(renderer))
 			}

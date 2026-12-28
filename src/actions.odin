@@ -52,13 +52,26 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 		return
 	}
 	if auth.login_screen {
+		count := login_action_count()
+		auth.login_selected = clamp(auth.login_selected, 0, count - 1)
 		switch code {
 		case sdl.K_ESCAPE, sdl.K_AC_BACK:
 			leave_login(window)
-		case sdl.K_UP, sdl.K_DOWN, sdl.K_TAB:
-			if login_failed() {auth.login_retry_selected = !auth.login_retry_selected}
+		case sdl.K_UP:
+			auth.login_selected = max(0, auth.login_selected - 1)
+		case sdl.K_DOWN:
+			auth.login_selected = min(count - 1, auth.login_selected + 1)
+		case sdl.K_TAB:
+			auth.login_selected = (auth.login_selected + 1) % count
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
-			if auth.login_retry_selected {retry_login()} else {leave_login(window)}
+			browser := login_can_open_browser()
+			if browser && auth.login_selected == 0 {
+				open_login_browser()
+			} else if login_failed() && auth.login_selected == int(browser) + 1 {
+				retry_login()
+			} else {
+				leave_login(window)
+			}
 		}
 		dirty = true
 		return
