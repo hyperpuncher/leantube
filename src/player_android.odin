@@ -4,6 +4,7 @@ package main
 import "./model"
 import sb "./sponsorblock"
 import yt "./youtube"
+import "core:fmt"
 import "core:log"
 import "core:strings"
 import "core:sync"
@@ -25,6 +26,7 @@ ANDROID_FLAG_PLAYING :: 1 << 3
 ANDROID_FLAG_ERROR :: 1 << 4
 @(private = "file")
 ANDROID_FLAG_ACTIVE :: 1 << 5
+ANDROID_FLAG_PLAY_WHEN_READY :: 1 << 6
 
 @(private = "file")
 android_player_event: u32
@@ -56,6 +58,7 @@ mid_player_rate: android.jmethodID
 mid_player_seek: android.jmethodID
 @(private = "file")
 mid_player_poll: android.jmethodID
+mid_consume_url: android.jmethodID
 
 @(private = "file")
 android_playback_serial: i64
@@ -95,13 +98,14 @@ init_android_player_bridge :: proc(env: ^android.JNIEnv) -> bool {
 	mid_player_load = env->GetMethodID(
 		cls,
 		"playerLoad",
-		"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZFJ)V",
+		"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JZFJ)V",
 	)
 	mid_player_stop = env->GetMethodID(cls, "playerStop", "()V")
 	mid_player_pause = env->GetMethodID(cls, "playerSetPaused", "(Z)V")
 	mid_player_rate = env->GetMethodID(cls, "playerSetRate", "(F)V")
 	mid_player_seek = env->GetMethodID(cls, "playerSeek", "(J)V")
 	mid_player_poll = env->GetMethodID(cls, "playerPoll", "([J)V")
+	mid_consume_url = env->GetMethodID(cls, "consumePendingUrl", "()Ljava/lang/String;")
 	if env->ExceptionCheck() != 0 ||
 	   mid_query_codecs == nil ||
 	   mid_player_load == nil ||
@@ -109,7 +113,8 @@ init_android_player_bridge :: proc(env: ^android.JNIEnv) -> bool {
 	   mid_player_pause == nil ||
 	   mid_player_rate == nil ||
 	   mid_player_seek == nil ||
-	   mid_player_poll == nil {
+	   mid_player_poll == nil ||
+	   mid_consume_url == nil {
 		env->ExceptionClear()
 		return false
 	}
@@ -124,6 +129,31 @@ init_android_player_bridge :: proc(env: ^android.JNIEnv) -> bool {
 	android_activity = env->NewGlobalRef(act)
 	android_poll_buf = android.jlongArray(env->NewGlobalRef(buf))
 	return android_activity != nil && android_poll_buf != nil
+}
+
+@(private = "file")
+jni_optional_string :: proc(env: ^android.JNIEnv, text: string) -> android.jstring {
+	if text == "" {return nil}
+	jstr := env->NewStringUTF(strings.clone_to_cstring(text, context.temp_allocator))
+	if env->ExceptionCheck() != 0 {env->ExceptionClear(); return nil}
+	return jstr
+}
+
+android_consume_pending_url :: proc(allocator := context.temp_allocator) -> (string, bool) {
+	if android_activity == nil || mid_consume_url == nil {return "", false}
+	env := sdl_jni_env()
+	if env == nil {return "", false}
+	jstr := android.jstring(env->CallObjectMethod(android_activity, mid_consume_url))
+	if env->ExceptionCheck() != 0 {
+		env->ExceptionClear()
+		return "", false
+	}
+	if jstr == nil {return "", false}
+	defer env->DeleteLocalRef(jstr)
+	chars := env->GetStringUTFChars(jstr, nil)
+	if chars == nil {return "", false}
+	defer env->ReleaseStringUTFChars(jstr, chars)
+	return strings.clone(string(chars), allocator), true
 }
 
 close_android_player_bridge :: proc(env: ^android.JNIEnv) {
@@ -264,19 +294,34 @@ load_video :: proc(
 	}
 	defer if j_audio != nil {env->DeleteLocalRef(j_audio)}
 
-	j_ua: android.jstring
-	if ua := yt.stream_user_agent(stream.client); ua != "" {
-		ua_cstr := strings.clone_to_cstring(ua)
-		defer delete(ua_cstr)
-		j_ua = env->NewStringUTF(ua_cstr)
-		if env->ExceptionCheck() != 0 {env->ExceptionClear(); j_ua = nil}
-	}
+	j_ua := jni_optional_string(env, yt.stream_user_agent(stream.client))
 	defer if j_ua != nil {env->DeleteLocalRef(j_ua)}
 
-	args := [7]android.jvalue {
+	has_card := selected >= 0 && selected < len(catalog.videos)
+	title_str :=
+		stream.title != "" ? stream.title : (has_card ? catalog.videos[selected].title : "")
+	channel_str := has_card ? catalog.videos[selected].channel : ""
+	artwork_str := has_card ? catalog.videos[selected].thumbnail_url : ""
+	if artwork_str == "" && has_card && catalog.videos[selected].id != "" {
+		artwork_str = fmt.tprintf(
+			"https://i.ytimg.com/vi_webp/%s/hqdefault.webp",
+			catalog.videos[selected].id,
+		)
+	}
+	j_title := jni_optional_string(env, title_str)
+	defer if j_title != nil {env->DeleteLocalRef(j_title)}
+	j_channel := jni_optional_string(env, channel_str)
+	defer if j_channel != nil {env->DeleteLocalRef(j_channel)}
+	j_artwork := jni_optional_string(env, artwork_str)
+	defer if j_artwork != nil {env->DeleteLocalRef(j_artwork)}
+
+	args := [10]android.jvalue {
 		{l = j_video},
 		{l = j_audio},
 		{l = j_ua},
+		{l = j_title},
+		{l = j_channel},
+		{l = j_artwork},
 		{j = android.jlong(start_ms)},
 		{z = start_paused ? 1 : 0},
 		{f = android.jfloat(rate)},
@@ -470,6 +515,13 @@ poll_player :: proc() {
 		dirty = true
 	}
 
+	if (flags & ANDROID_FLAG_ACTIVE) != 0 {
+		next_paused := (flags & ANDROID_FLAG_PLAY_WHEN_READY) == 0
+		if next_paused != paused {
+			paused = next_paused
+			dirty = true
+		}
+	}
 	was_loaded := loaded
 	if (flags & ANDROID_FLAG_READY) != 0 {
 		loaded = true

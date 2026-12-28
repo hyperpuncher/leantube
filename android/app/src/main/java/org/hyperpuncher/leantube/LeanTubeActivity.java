@@ -1,6 +1,12 @@
 package org.hyperpuncher.leantube;
 
+import android.Manifest;
+import android.app.PictureInPictureParams;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.util.Rational;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
@@ -29,10 +35,10 @@ import android.widget.RelativeLayout;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.annotation.RequiresExtension;
-import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
@@ -43,8 +49,6 @@ import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpEngineDataSource;
-import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.LoadEventInfo;
@@ -69,6 +73,7 @@ public class LeanTubeActivity extends SDLActivity {
 	private static final long FLAG_PLAYING = 1L << 3;
 	private static final long FLAG_ERROR = 1L << 4;
 	private static final long FLAG_ACTIVE = 1L << 5;
+	private static final long FLAG_PLAY_WHEN_READY = 1L << 6;
 
 	private static final String[] CODEC_MIMES = {
 		"video/avc",
@@ -89,12 +94,44 @@ public class LeanTubeActivity extends SDLActivity {
 	};
 
 	private static native void nativeWakeUI();
+	private final Object intentLock = new Object();
+	@Nullable private String pendingIntentUrl;
+
+	private void captureIntent(@Nullable Intent intent) {
+		if (intent == null) return;
+		String action = intent.getAction();
+		String candidate = null;
+		if (Intent.ACTION_VIEW.equals(action)) {
+			candidate = intent.getDataString();
+		} else if (Intent.ACTION_SEND.equals(action)) {
+			candidate = intent.getStringExtra(Intent.EXTRA_TEXT);
+		}
+		if (candidate == null || candidate.isEmpty()) return;
+		synchronized (intentLock) {
+			pendingIntentUrl = candidate;
+		}
+		try {
+			nativeWakeUI();
+		} catch (UnsatisfiedLinkError ignored) {}
+	}
+
+	@Nullable
+	public String consumePendingUrl() {
+		synchronized (intentLock) {
+			String url = pendingIntentUrl;
+			pendingIntentUrl = null;
+			return url;
+		}
+	}
 
 	private final Handler mainHandler = new Handler(Looper.getMainLooper());
 	private FrameLayout videoContainer;
 	private AspectRatioFrameLayout aspectFrame;
 	private SurfaceView videoSurface;
 	private ExoPlayer exoPlayer;
+	@Nullable private Player.Listener playerListener;
+	@Nullable private AnalyticsListener analyticsListener;
+	private boolean askedNotifications;
 	@Nullable private ExecutorService httpExecutor;
 	@Nullable private ChunkedHttpDataSource.Factory videoChunkFactory;
 	@Nullable private ChunkedHttpDataSource.Factory audioChunkFactory;
@@ -182,9 +219,17 @@ public class LeanTubeActivity extends SDLActivity {
 	}
 
 	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		setIntent(intent);
+		captureIntent(intent);
+	}
+
+	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		LeanTubeHttp.init(this);
 		super.onCreate(savedInstanceState);
+		captureIntent(getIntent());
 		if (mLayout != null) {
 			videoContainer = new FrameLayout(this);
 			videoContainer.setBackgroundColor(Color.BLACK);
@@ -243,11 +288,75 @@ public class LeanTubeActivity extends SDLActivity {
 	}
 
 	@Override
-	protected void onPause() {
-		if (exoPlayer != null) {
-			exoPlayer.setPlayWhenReady(false);
+	protected void onStart() {
+		super.onStart();
+		if (exoPlayer != null && (snapFlags & FLAG_ACTIVE) != 0 && videoSurface != null) {
+			videoSurface.setVisibility(View.VISIBLE);
+			exoPlayer.setVideoSurfaceView(videoSurface);
 		}
-		super.onPause();
+	}
+
+	private PictureInPictureParams buildPipParams(boolean autoEnter) {
+		int w = snapWidth > 0 ? (int) snapWidth : 16;
+		int h = snapHeight > 0 ? (int) snapHeight : 9;
+		float ratio = (float) w / (float) h;
+		if (ratio < 0.42f) {
+			w = 42;
+			h = 100;
+		} else if (ratio > 2.38f) {
+			w = 238;
+			h = 100;
+		}
+		PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+			.setAspectRatio(new Rational(w, h));
+		if (Build.VERSION.SDK_INT >= 31) {
+			builder.setAutoEnterEnabled(autoEnter);
+			builder.setSeamlessResizeEnabled(true);
+		}
+		return builder.build();
+	}
+
+	private void updatePipParams() {
+		if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+			return;
+		}
+		boolean active = (snapFlags & FLAG_ACTIVE) != 0 && (snapFlags & FLAG_PLAY_WHEN_READY) != 0;
+		try {
+			setPictureInPictureParams(buildPipParams(active));
+		} catch (IllegalStateException ignored) {}
+	}
+
+	@Override
+	protected void onUserLeaveHint() {
+		super.onUserLeaveHint();
+		// API 31+ enters PiP automatically via setAutoEnterEnabled(true).
+		if (
+			Build.VERSION.SDK_INT < 31
+			&& (snapFlags & FLAG_ACTIVE) != 0
+			&& (snapFlags & FLAG_PLAY_WHEN_READY) != 0
+			&& !isInPictureInPictureMode()
+			&& getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+		) {
+			try {
+				enterPictureInPictureMode(buildPipParams(true));
+			} catch (IllegalStateException ignored) {}
+		}
+	}
+
+	@Override
+	public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+		super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+		if (!isInPictureInPictureMode) {
+			safeWake();
+		}
+	}
+
+	@Override
+	protected void onStop() {
+		if (exoPlayer != null && videoSurface != null && !isInPictureInPictureMode()) {
+			exoPlayer.clearVideoSurfaceView(videoSurface);
+		}
+		super.onStop();
 	}
 
 	@Override
@@ -260,7 +369,21 @@ public class LeanTubeActivity extends SDLActivity {
 		mainHandler.removeCallbacks(pollRunnable);
 		restoreDisplayMode();
 		if (exoPlayer != null) {
-			exoPlayer.release();
+			if (playerListener != null) {
+				exoPlayer.removeListener(playerListener);
+				playerListener = null;
+			}
+			if (analyticsListener != null) {
+				exoPlayer.removeAnalyticsListener(analyticsListener);
+				analyticsListener = null;
+			}
+			if (videoSurface != null) {
+				exoPlayer.clearVideoSurfaceView(videoSurface);
+			}
+			if (isFinishing() && (snapFlags & FLAG_ACTIVE) == 0) {
+				stopService(new Intent(this, LeanTubePlaybackService.class));
+				LeanTubePlaybackService.releasePlayer();
+			}
 			exoPlayer = null;
 		}
 		if (httpExecutor != null) {
@@ -279,22 +402,24 @@ public class LeanTubeActivity extends SDLActivity {
 		if (exoPlayer != null) {
 			return exoPlayer;
 		}
-		DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
-			.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-			.setEnableDecoderFallback(true);
-		AudioAttributes audioAttributes = new AudioAttributes.Builder()
-			.setUsage(C.USAGE_MEDIA)
-			.setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-			.build();
-		DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-			.setBufferDurationsMs(15_000, 30_000, 500, 1_500)
-			.build();
-		exoPlayer = new ExoPlayer.Builder(this, renderersFactory)
-			.setLoadControl(loadControl)
-			.setAudioAttributes(audioAttributes, true)
-			.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
-			.build();
-		exoPlayer.addListener(new Player.Listener() {
+		exoPlayer = LeanTubePlaybackService.getOrCreatePlayer(getApplicationContext());
+		playerListener = new Player.Listener() {
+			@Override
+			public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+				if (playWhenReady) {
+					snapFlags |= FLAG_PLAY_WHEN_READY;
+					if ((snapFlags & FLAG_ACTIVE) != 0) {
+						try {
+							startForegroundService(new Intent(LeanTubeActivity.this, LeanTubePlaybackService.class));
+						} catch (IllegalStateException ignored) {}
+					}
+				} else {
+					snapFlags &= ~FLAG_PLAY_WHEN_READY;
+				}
+				updatePipParams();
+				safeWake();
+			}
+
 			@Override
 			public void onPlaybackStateChanged(int playbackState) {
 				long nowMs = SystemClock.elapsedRealtime();
@@ -357,6 +482,7 @@ public class LeanTubeActivity extends SDLActivity {
 							aspectFrame.setAspectRatio(ratio);
 						}
 					}
+					updatePipParams();
 				}
 				if (exoPlayer != null) {
 					updateFrameRateFromTracks(exoPlayer.getCurrentTracks());
@@ -382,8 +508,9 @@ public class LeanTubeActivity extends SDLActivity {
 				snapFlags |= FLAG_ERROR;
 				safeWake();
 			}
-		});
-		exoPlayer.addAnalyticsListener(new AnalyticsListener() {
+		};
+		exoPlayer.addListener(playerListener);
+		analyticsListener = new AnalyticsListener() {
 			@Override
 			public void onLoadError(
 				EventTime eventTime,
@@ -406,7 +533,8 @@ public class LeanTubeActivity extends SDLActivity {
 						+ " reason=" + reason
 				);
 			}
-		});
+		};
+		exoPlayer.addAnalyticsListener(analyticsListener);
 		return exoPlayer;
 	}
 
@@ -594,13 +722,16 @@ public class LeanTubeActivity extends SDLActivity {
 		final String videoUrl,
 		final String audioUrl,
 		@Nullable final String userAgent,
+		@Nullable final String title,
+		@Nullable final String channel,
+		@Nullable final String artworkUrl,
 		final long positionMs,
 		final boolean startPaused,
 		final float rate,
 		final long serial
 	) {
 		snapSerial = serial;
-		snapFlags = FLAG_ACTIVE | FLAG_BUFFERING;
+		snapFlags = FLAG_ACTIVE | FLAG_BUFFERING | (startPaused ? 0L : FLAG_PLAY_WHEN_READY);
 		snapPositionMs = Math.max(0L, positionMs);
 		snapDurationMs = 0L;
 		snapBufferedMs = 0L;
@@ -626,7 +757,15 @@ public class LeanTubeActivity extends SDLActivity {
 			videoChunkFactory.setUserAgent(userAgent);
 			audioChunkFactory.setUserAgent(userAgent);
 
-			MediaSource videoSource = videoSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
+			MediaMetadata.Builder meta = new MediaMetadata.Builder();
+			if (title != null && !title.isEmpty()) meta.setTitle(title);
+			if (channel != null && !channel.isEmpty()) meta.setArtist(channel);
+			if (artworkUrl != null && !artworkUrl.isEmpty()) meta.setArtworkUri(Uri.parse(artworkUrl));
+			MediaItem videoItem = new MediaItem.Builder()
+				.setUri(Uri.parse(videoUrl))
+				.setMediaMetadata(meta.build())
+				.build();
+			MediaSource videoSource = videoSourceFactory.createMediaSource(videoItem);
 			MediaSource finalSource;
 			if (audioUrl != null && !audioUrl.isEmpty()) {
 				MediaSource audioSource = audioSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)));
@@ -639,6 +778,18 @@ public class LeanTubeActivity extends SDLActivity {
 			player.setPlaybackParameters(new PlaybackParameters(rate > 0f ? rate : 1.0f));
 			player.setPlayWhenReady(!startPaused);
 			player.prepare();
+			if (
+				Build.VERSION.SDK_INT >= 33
+				&& !askedNotifications
+				&& checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+			) {
+				askedNotifications = true;
+				requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1001);
+			}
+			if (!startPaused) {
+				startForegroundService(new Intent(this, LeanTubePlaybackService.class));
+			}
+			updatePipParams();
 
 			mainHandler.removeCallbacks(pollRunnable);
 			mainHandler.postDelayed(pollRunnable, 100);
@@ -657,6 +808,8 @@ public class LeanTubeActivity extends SDLActivity {
 					exoPlayer.clearVideoSurfaceView(videoSurface);
 				}
 			}
+			stopService(new Intent(this, LeanTubePlaybackService.class));
+			updatePipParams();
 			if (videoSurface != null) {
 				// Destroying the SurfaceView's Surface wipes the last frame so it cannot flash on the next video.
 				videoSurface.setVisibility(View.GONE);

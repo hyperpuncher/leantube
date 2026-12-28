@@ -12,6 +12,8 @@ import sdl "vendor:sdl3"
 APP_ID :: #config(APP_ID, "org.hyperpuncher.leantube")
 APP_VERSION :: #config(APP_VERSION, "dev")
 
+platform_has_browser :: proc() -> bool {return !sdl.IsTV()}
+
 @(private = "file")
 android_backgrounded: i32
 @(private = "file")
@@ -27,10 +29,6 @@ android_event_filter :: proc "c" (_: rawptr, event: ^sdl.Event) -> bool {
 		return false
 	case .WILL_ENTER_BACKGROUND:
 		sync.atomic_store(&android_backgrounded, 1)
-		context = runtime.default_context()
-		if !browsing && !paused {
-			_ = player_pause(true)
-		}
 		return false
 	case .DID_ENTER_BACKGROUND:
 		sync.atomic_store(&android_backgrounded, 1)
@@ -159,7 +157,11 @@ run_android :: proc() {
 	_ = load_recent_searches()
 	init_player()
 	if start_network() {
-		start_default_section(window)
+		opened := false
+		if url, ok := android_consume_pending_url(); ok {
+			opened = open_youtube_link(url, window)
+		}
+		if !opened {start_default_section(window)}
 	} else {
 		show_notice("Network unavailable")
 	}
@@ -226,6 +228,9 @@ run_android :: proc() {
 				wheel += handle_event(renderer, event)
 				if !sdl.PollEvent(&event) {break}
 			}
+		}
+		if url, ok := android_consume_pending_url(); ok {
+			_ = open_youtube_link(url, window)
 		}
 		poll_player()
 		now := sdl.GetTicks()
