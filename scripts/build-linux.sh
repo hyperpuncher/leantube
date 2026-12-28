@@ -6,7 +6,8 @@ default_arch=amd64
 if [ "$host_arch" = "aarch64" ]; then default_arch=arm64; fi
 arch="${1:-$default_arch}"
 profile=${2:-dev}
-odin_flags=(-source-code-locations:filename)
+app_version=$(jq -r .version app/appinfo.json)
+odin_flags=(-source-code-locations:filename -define:APP_VERSION="$app_version")
 native_link_flags=(-no-rpath)
 cross_link_flags=()
 case "$profile" in

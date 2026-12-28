@@ -2,11 +2,21 @@
 package main
 
 import "./model"
+import "core:flags"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:terminal"
 import sdl "vendor:sdl3"
+
+APP_ID :: #config(APP_ID, "org.hyperpuncher.leantube")
+APP_VERSION :: #config(APP_VERSION, "dev")
+
+Desktop_Options :: struct {
+	version: bool `usage:"Print version and exit."`,
+	url:     string `args:"pos=0" usage:"YouTube URL or video ID to open."`,
+}
 
 desktop_interrupted: i32
 desktop_stop_signal :: proc "contextless" (_: rawptr) -> bool {
@@ -16,6 +26,18 @@ desktop_stop_signal :: proc "contextless" (_: rawptr) -> bool {
 desktop_running :: proc() -> bool {return running && sync.atomic_load(&desktop_interrupted) == 0}
 
 main :: proc() {
+	opts: Desktop_Options
+	when !UI_TEST && !UI_SHOWCASE {
+		flags.parse_or_exit(&opts, os.args, .Unix, allocator = context.temp_allocator)
+		if opts.version {
+			fmt.println(APP_VERSION)
+			return
+		}
+	} else {
+		_ :: flags
+		_ :: fmt
+		_ = opts
+	}
 	context.logger = init_logging()
 	defer close_logging()
 	if os.exists("app/fonts/Geist.ttf") {
@@ -63,6 +85,7 @@ main :: proc() {
 		driver: cstring = UI_SHOWCASE ? "offscreen" : "wayland"
 		assert(sdl.SetHintWithPriority(sdl.HINT_VIDEO_DRIVER, driver, .OVERRIDE))
 		assert(sdl.SetHint(sdl.HINT_RENDER_DRIVER, "opengles2"))
+		_ = sdl.SetAppMetadata("LeanTube", APP_VERSION, APP_ID)
 		assert(sdl.Init({.VIDEO}), string(sdl.GetError()))
 		assert(string(sdl.GetCurrentVideoDriver()) == string(driver))
 		is_tv := os.exists(AMLOGIC_VPU_CARD)
@@ -129,7 +152,7 @@ main :: proc() {
 		_ = load_config()
 		_ = load_recent_searches()
 		if start_network() {
-			if len(os.args) <= 1 || !open_youtube_link(os.args[1], window) {
+			if opts.url == "" || !open_youtube_link(opts.url, window) {
 				start_default_section(window)
 			}
 		} else {
