@@ -129,7 +129,9 @@ main :: proc() {
 		_ = load_config()
 		_ = load_recent_searches()
 		if start_network() {
-			start_default_section(window)
+			if len(os.args) <= 1 || !open_youtube_link(os.args[1], window) {
+				start_default_section(window)
+			}
 		} else {
 			show_notice("Network unavailable")
 		}

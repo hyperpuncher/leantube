@@ -4,7 +4,6 @@ import "./model"
 import yt "./youtube"
 import "core:encoding/json"
 import "core:math"
-import "core:strings"
 import sdl "vendor:sdl3"
 
 Control_Action :: enum {
@@ -91,13 +90,7 @@ apply_control :: proc(window: ^sdl.Window = nil) {
 		close_login_screen()
 		auth.menu_open = false
 		stop_playback()
-		clear_catalog()
-		id := string(command.video_id[:])
-		append(&catalog.videos, model.Video{id = strings.clone(id), title = strings.clone(id)})
-		resize(&textures, 1)
-		resize(&card_avatars, 1)
-		selected = 0
-		resolve_selected(command.position_ms, command.paused)
+		open_video_by_id(string(command.video_id[:]), command.position_ms, command.paused)
 	case .Seek:
 		if !seek_to(command.position_ms) {control_error = "seek unavailable"}
 	case .Pause:

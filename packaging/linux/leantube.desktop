@@ -2,7 +2,7 @@
 Type=Application
 Name=LeanTube
 Comment=YouTube client for TV
-Exec=leantube
+Exec=leantube %u
 Icon=leantube
 Terminal=false
 Categories=AudioVideo;Video;Player;
