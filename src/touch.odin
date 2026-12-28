@@ -3,6 +3,7 @@ package main
 import clay "../vendor/clay"
 import "./model"
 import "core:c"
+import "core:fmt"
 import "core:math"
 import sdl "vendor:sdl3"
 
@@ -27,6 +28,20 @@ Touch_Sample :: struct {
 	ns: u64,
 }
 
+DOUBLE_TAP_MS :: u64(300)
+DOUBLE_TAP_CHAIN_MS :: u64(650)
+DOUBLE_TAP_TOAST_MS :: DOUBLE_TAP_CHAIN_MS + 150
+
+Touch_Seek_Tap :: struct {
+	side:               i8,
+	at:                 u64,
+	count:              int,
+	pending_single:     bool,
+	single_was_visible: bool,
+}
+
+touch_seek_tap: Touch_Seek_Tap
+touch_seek_buf: [16]u8
 touch_mode: bool
 
 @(private = "file")
@@ -261,6 +276,7 @@ touch_down :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 	   duration_ms > 0 &&
 	   timeline_pointer_hit() {
 		if target, valid := timeline_point_target(point[0]); valid {
+			touch_seek_tap = {}
 			touch.scrubbing = true
 			seek_preview = {target, true}
 			show_player_controls()
@@ -295,6 +311,7 @@ touch_motion :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent) {
 		dx, dy := point[0] - touch.start_pos[0], point[1] - touch.start_pos[1]
 		if dx * dx + dy * dy > touch.slop_sq {
 			touch.hold_armed = false
+			touch_seek_tap = {}
 			if touch.scroll_id.id != 0 {
 				touch.dragging = true
 				clay.SetPointerState({-1, -1}, false)
@@ -376,26 +393,68 @@ touch_up :: proc(renderer: ^sdl.Renderer, tf: sdl.TouchFingerEvent, canceled: bo
 	// Lock tap activation to the element pressed on finger down (AOSP View / Compose).
 	pointer_press = prev.start_pos
 	if !browsing && !player_menu_open() {
-		if !player_controls_visible() {
-			show_player_controls()
-		} else {
+		was_visible := player_controls_visible()
+		if was_visible {
 			clay.SetPointerState(point, false)
 			hit, touched := player_control_touch_state()
-			if hit {
-				controls_pointer(renderer, win_x, win_y, false, true, immediate_card = true)
-			} else if !touched {
-				_ = player_pause(!paused)
-				show_player_controls()
+			if hit || touched {
+				touch_seek_tap = {}
+				if hit {controls_pointer(renderer, win_x, win_y, false, true, immediate_card = true)}
+				dirty = true
+				return
 			}
 		}
-		dirty = true
+		side: i8 = point[0] < view.width * 0.35 ? -1 : (point[0] > view.width * 0.65 ? 1 : 0)
+		now := sdl.GetTicks()
+		window_ms := touch_seek_tap.count > 0 ? DOUBLE_TAP_CHAIN_MS : DOUBLE_TAP_MS
+		if side != 0 && touch_seek_tap.side == side && now - touch_seek_tap.at <= window_ms {
+			touch_seek_tap.pending_single = false
+			touch_seek_tap.count += 1
+			touch_seek_tap.at = now
+			queue_seek(f64(side) * 10000, quiet = true)
+			show_notice(
+				fmt.bprintf(touch_seek_buf[:], "%+ds", int(side) * touch_seek_tap.count * 10),
+				DOUBLE_TAP_TOAST_MS,
+			)
+			dirty = true
+			return
+		}
+		if side != 0 {
+			touch_seek_tap = {
+				side               = side,
+				at                 = now,
+				pending_single     = true,
+				single_was_visible = was_visible,
+			}
+			return
+		}
+		touch_seek_tap = {}
+		touch_player_single_tap(was_visible)
 		return
 	}
 	controls_pointer(renderer, win_x, win_y, false, true, immediate_card = true)
 	dirty = true
 }
 
+@(private = "file")
+touch_player_single_tap :: proc(was_visible: bool) {
+	if was_visible {
+		hide_player_controls()
+	} else {
+		show_player_controls()
+	}
+	dirty = true
+}
+
 poll_touch_hold :: proc(now: u64) {
+	if touch_seek_tap.pending_single && now - touch_seek_tap.at >= DOUBLE_TAP_MS {
+		was_visible := touch_seek_tap.single_was_visible
+		touch_seek_tap.pending_single = false
+		if !browsing && !player_menu_open() {touch_player_single_tap(was_visible)}
+	}
+	if touch_seek_tap.count > 0 && now - touch_seek_tap.at >= DOUBLE_TAP_CHAIN_MS {
+		touch_seek_tap = {}
+	}
 	if !touch.active || !touch.hold_armed || touch.dragging || touch.long_pressed {return}
 	if !library_interactive() ||
 	   touch.hold_page != page ||

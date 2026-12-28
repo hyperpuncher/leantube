@@ -20,6 +20,9 @@ next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = fa
 	if card_press.active {clamp_deadline(&timeout, now, card_press.started + CARD_HOLD_MS)}
 	if touch.active &&
 	   touch.hold_armed {clamp_deadline(&timeout, now, touch.started_ms + CARD_HOLD_MS)}
+	if touch_seek_tap.pending_single {
+		clamp_deadline(&timeout, now, touch_seek_tap.at + DOUBLE_TAP_MS)
+	}
 	if card_menu.action_done_until !=
 	   0 {clamp_deadline(&timeout, now, card_menu.action_done_until)}
 	if auth.login_screen && !auth.login_waiting && auth.login_next_poll != 0 {

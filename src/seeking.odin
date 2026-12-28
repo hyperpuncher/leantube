@@ -7,21 +7,24 @@ import sdl "vendor:sdl3"
 
 // Remote presses move the knob at once. One seek follows the last press, so
 // a long jump does not restart the decoder for each step.
-SEEK_SETTLE_MS :: 1000
+// webOS Starfish flushes the hardware decoder on every seek, so batch longer there.
+SEEK_SETTLE_MS ::
+	u64(800) when ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default else u64(350)
 seek_pending: struct {
 	target_ms: f64,
 	at:        u64,
 	active:    bool,
+	quiet:     bool,
 }
 seek_preview: struct {
 	target_ms: f64,
 	active:    bool,
 }
 
-queue_seek :: proc(offset_ms: f64) {
+queue_seek :: proc(offset_ms: f64, quiet := false) {
 	shown := timeline
 	if seek_pending.active {shown.seek_target_ms = seek_pending.target_ms}
-	seek_pending = {model.seek_target(shown, offset_ms, duration_ms), sdl.GetTicks(), true}
+	seek_pending = {model.seek_target(shown, offset_ms, duration_ms), sdl.GetTicks(), true, quiet}
 }
 
 apply_pending_seek :: proc(now: u64) {

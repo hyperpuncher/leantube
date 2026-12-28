@@ -7,9 +7,9 @@ TOAST_MS :: 3000
 toast_until: u64
 
 // Keep the error state after the notification leaves the screen.
-show_notice :: proc(message: string) {
+show_notice :: proc(message: string, duration_ms: u64 = TOAST_MS) {
 	notice = message
-	toast_until = sdl.GetTicks() + TOAST_MS
+	toast_until = sdl.GetTicks() + duration_ms
 	dirty = true
 }
 

@@ -177,16 +177,18 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	send_finger(renderer, .FINGER_UP, view.width / 2, view.height / 2)
 	assert(player_controls_visible() && !paused, "first tap in player must reveal controls only")
 	assert(render(renderer))
-	// Dragging off a player button or past slop on video area must not pause.
+	// Dragging off a player button or past slop on video area must not hide controls or pause.
 	ptx, pty := box_center(clay.ID("player-toggle"))
 	drag(renderer, ptx, pty, view.width / 2, view.height / 2)
 	drag(renderer, view.width / 2, view.height / 2, view.width / 2 + scaled(60), view.height / 2)
-	assert(!paused, "player drag-off and drag-slop must cancel pause toggle")
+	assert(player_controls_visible() && !paused, "player drag-off and drag-slop must cancel tap")
 
 	send_finger(renderer, .FINGER_DOWN, view.width / 2, view.height / 2)
 	send_finger(renderer, .FINGER_UP, view.width / 2, view.height / 2)
-	assert(paused, "tapping empty video area with controls visible must toggle pause")
+	assert(!player_controls_visible() && !paused, "tapping empty video area must hide controls")
 
+	show_player_controls()
+	assert(render(renderer))
 	hit := clay.GetElementData(clay.ID("timeline")).boundingBox
 	ty := hit.y + hit.height / 2
 	send_finger(renderer, .FINGER_DOWN, hit.x + hit.width * 0.25, ty)
@@ -198,4 +200,35 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	send_finger(renderer, .FINGER_UP, hit.x + hit.width * 0.60, ty)
 	assert(!touch.scrubbing && math.abs(timeline.seek_target_ms - 60000) < 500)
 	model.seek_done(&timeline)
+
+	// Double-tap and triple-tap on right/left zones seek +/-10s per extra tap without showing HUD.
+	hide_player_controls()
+	timeline.position_ms = 30000
+	was_paused := paused
+	rx, ry := view.width * 0.85, view.height * 0.45
+	for _ in 0 ..< 3 {
+		send_finger(renderer, .FINGER_DOWN, rx, ry)
+		send_finger(renderer, .FINGER_UP, rx, ry)
+	}
+	free_all(context.temp_allocator)
+	assert(
+		seek_pending.active &&
+		seek_pending.target_ms == 50000 &&
+		!player_controls_visible() &&
+		paused == was_paused &&
+		notice == "+20s",
+		"triple-tap right must queue +20s quietly and preserve toast across frames",
+	)
+	touch_seek_tap = {}
+	lx := view.width * 0.15
+	for _ in 0 ..< 2 {
+		send_finger(renderer, .FINGER_DOWN, lx, ry)
+		send_finger(renderer, .FINGER_UP, lx, ry)
+	}
+	assert(
+		seek_pending.active && seek_pending.target_ms == 40000 && paused == was_paused,
+		"double-tap left must queue -10s without toggling pause",
+	)
+	seek_pending = {}
+	touch_seek_tap = {}
 }

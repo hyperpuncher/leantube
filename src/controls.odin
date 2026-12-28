@@ -953,7 +953,12 @@ hide_player_controls :: proc() {
 }
 
 player_controls_visible :: proc() -> bool {
-	if !loaded || player_menu_open() || seek_pending.active || seek_preview.active {return true}
+	if !loaded ||
+	   player_menu_open() ||
+	   (seek_pending.active && !seek_pending.quiet) ||
+	   seek_preview.active {
+		return true
+	}
 	if player_controls_dismissed {return false}
 	return(
 		paused ||
