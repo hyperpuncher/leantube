@@ -30,7 +30,7 @@ source scripts/env.sh
 cc="$WEBOS_SDK/bin/arm-webos-linux-gnueabi-gcc"
 pkg="$WEBOS_SDK/bin/pkg-config"
 sysroot="$WEBOS_SDK/arm-webos-linux-gnueabi/sysroot"
-for required in "$WEBOS_ODIN" "$cc" "$pkg" "$WEBOS_SDK/bin/wayland-scanner" "$sysroot/usr/lib/libcurl.so.4" "$WEBOS_PLATFORM/runtime/libssl.so.4" "$WEBOS_PLATFORM/runtime/libcrypto.so.4" "$WEBOS_PLATFORM/runtime/libSDL3.so.0" "$WEBOS_PLATFORM/runtime/libSDL3_ttf.so.0" "$WEBOS_PLATFORM/runtime/libSDL3_image.so.0"; do
+for required in "$WEBOS_ODIN" "$cc" "$pkg" "$sysroot/usr/lib/libcurl.so.4" "$WEBOS_PLATFORM/runtime/libssl.so.4" "$WEBOS_PLATFORM/runtime/libcrypto.so.4" "$WEBOS_PLATFORM/runtime/libSDL3.so.0" "$WEBOS_PLATFORM/runtime/libSDL3_ttf.so.0" "$WEBOS_PLATFORM/runtime/libSDL3_image.so.0"; do
 	if [[ ! -f "$required" ]]; then
 		printf 'missing toolchain input: %s\nrun just setup to build the pinned toolchain\n' "$required" >&2
 		exit 1
