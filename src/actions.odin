@@ -64,7 +64,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 		return
 	}
 	if browsing && !search.editing {
-		if (code == sdl.K_ESCAPE || code == sdl.K_AC_BACK) && browse_back() {return}
+		if code == sdl.K_AC_BACK && browse_back() {return}
 		if code == sdl.K_AC_FORWARD && browse_go_forward() {return}
 		if !rail_focus && channel_key(code) {return}
 		if navigation_key(code, window) {return}
@@ -74,7 +74,7 @@ key :: proc(code: sdl.Keycode, window: ^sdl.Window = nil, mods: sdl.Keymod = {})
 		library_focus_pending = true
 		library_scroll_animate = true
 		switch code {
-		case sdl.K_ESCAPE, sdl.K_AC_BACK:
+		case sdl.K_AC_BACK:
 			if rail_active == .Playlists && strings.has_prefix(browse_id, "VL") {
 				start_browse(NAV_ITEMS[.Playlists].browse_id)
 			}
