@@ -112,4 +112,14 @@ check_channel_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 		sub_btn.boundingBox.x + sub_btn.boundingBox.width <= view.width,
 		"channel subscribe button must fit the display",
 	)
+	// Up from the tabs/sort row moves to Subscribe; Right from Sort stays on Sort; Down returns to Sort.
+	selected, channel_focus, channel_cursor = 0, false, 3
+	key(sdl.K_UP)
+	assert(channel_focus && channel_cursor == 3, "up from grid must land on tabs/sort row")
+	key(sdl.K_RIGHT)
+	assert(channel_cursor == 3, "right from sort must not jump up to subscribe")
+	key(sdl.K_UP)
+	assert(channel_cursor == 4, "up from tabs/sort row must focus subscribe")
+	key(sdl.K_DOWN)
+	assert(channel_focus && channel_cursor == 3, "down from subscribe must return to sort")
 }

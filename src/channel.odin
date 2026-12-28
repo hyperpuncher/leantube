@@ -165,11 +165,6 @@ channel_subscribe_index :: proc() -> int {
 	return len(catalog.channel.tabs) + (len(catalog.channel.sorts) > 0 ? 1 : 0)
 }
 
-@(private = "file")
-channel_bar_count :: proc() -> int {
-	return channel_subscribe_index() + (channel_subscribe_visible() ? 1 : 0)
-}
-
 request_channel_subscription :: proc() {
 	if !auth.signed_in || catalog.channel.id == "" {return}
 	_ = submit_network(
@@ -281,26 +276,36 @@ channel_key :: proc(code: sdl.Keycode) -> bool {
 		dirty = true
 		return true
 	}
-	count := channel_bar_count()
-	if count == 0 {return false}
+	row_count := channel_subscribe_index()
+	has_sub := channel_subscribe_visible()
+	if row_count == 0 && !has_sub {return false}
 	if !channel_focus {
 		if code != sdl.K_UP || selected >= view.grid_columns {return false}
 		channel_focus = true
-		channel_cursor = clamp(channel_cursor, 0, count - 1)
+		channel_cursor = row_count > 0 ? clamp(channel_cursor, 0, row_count - 1) : row_count
 	} else {
+		on_sub := has_sub && channel_cursor == row_count
 		switch code {
+		case sdl.K_UP:
+			if !on_sub && has_sub {channel_cursor = row_count}
 		case sdl.K_LEFT:
-			if channel_cursor == 0 {
+			if on_sub || channel_cursor == 0 {
 				channel_focus = false
 				rail_focus = true
 				rail_cursor = rail_active
 			} else {channel_cursor -= 1}
 		case sdl.K_RIGHT:
-			channel_cursor = min(count - 1, channel_cursor + 1)
+			if !on_sub && row_count > 0 {
+				channel_cursor = min(row_count - 1, channel_cursor + 1)
+			}
 		case sdl.K_DOWN:
-			channel_focus = false
-			library_focus_pending = true
-			library_scroll_animate = true
+			if on_sub && row_count > 0 {
+				channel_cursor = row_count - 1
+			} else {
+				channel_focus = false
+				library_focus_pending = true
+				library_scroll_animate = true
+			}
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			if channel_cursor < len(catalog.channel.tabs) {
 				activate_channel_option(channel_cursor)
