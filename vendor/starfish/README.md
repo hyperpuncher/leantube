@@ -6,8 +6,6 @@ revision: `dfba721b85420ccabf91dac65be73984bf1865f9`
 
 the C interface is copied from the upstream SMP wrapper. LeanTube adds small calls for native seeks, playback rate, and installed video capability limits. optional LG functions return false when unavailable. the wrapper selects the constructor and `Load` signature exported by the firmware. on early firmware it forwards callbacks for the single active decoder. no playback logic is added to C++.
 
-the [LeanTube API notes](../../docs/starfish.md) describe the boundary, verified request options, and where to find the broader SDK interface. declared or exported methods are not necessarily usable in every pipeline.
-
 license: LGPL-3.0. the license is in `LICENSE.txt`. the package also includes the GNU GPL version 3 text.
 
 this small interface lets Odin call the installed LG C++ library without copying a C++ object or `std::string` layout into Odin. it contains no playback logic. the app and decoder test link it as a separate, replaceable shared library.

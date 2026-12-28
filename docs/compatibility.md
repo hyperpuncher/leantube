@@ -5,7 +5,7 @@
 | platform      | playback engine         | audio                  | tested / target                                                      |
 | ------------- | ----------------------- | ---------------------- | -------------------------------------------------------------------- |
 | webOS         | FFmpeg + Starfish       | AAC-LC (ADTS)          | LG B9 (webOS 4.9), UJ630V (webOS 3.5); webOS 5.x via `webos_foreign` |
-| Android TV    | Media3 (ExoPlayer)      | Opus (AAC-LC fallback) | Android 10+ (`arm64-v8a`, `armeabi-v7a`)                             |
+| Android       | Media3 (ExoPlayer)      | Opus (AAC-LC fallback) | Android 10+ phones, tablets, TV (`arm64-v8a`, `armeabi-v7a`)         |
 | Linux desktop | libmpv (embedded GLES2) | Opus (AAC-LC fallback) | Wayland `x86_64` and `arm64`                                         |
 | Odroid N2+    | libmpv (DRM/KMS + V4L2) | Opus (AAC-LC fallback) | Arch Linux ARM `aarch64`                                             |
 
@@ -17,15 +17,15 @@ either installed YouTube app. live streams remain unsupported.
 run `just setup` once for the webOS ARM32 soft-float toolchain and `just setup-android`
 for the Android SDK/NDK. all build and package recipes run without device access:
 
-| task                                      | output                                                 |
-| ----------------------------------------- | ------------------------------------------------------ |
-| `just build` / `just build linux release` | host Linux binary in `build/linux-<arch>/<profile>/`   |
-| `just build arm64 release`                | Odroid `arm64` binary in `build/linux-arm64/release/`  |
-| `just build webos release`                | webOS IPK in `build/webos/release/`                    |
-| `just build android release`              | Android TV APK in `build/leantube-android-release.apk` |
-| `just deb` / `just rpm`                   | Linux `.deb` and `.rpm` packages in `build/`           |
-| `just install webos                       | odroid                                                 | android [dev | release]`                                                  | install an existing artifact to a device |
-| `just release patch                       | minor                                                  | major`       | run checks/tests, bump `app/appinfo.json`, commit, and tag |
+| task                                      | output                                                      |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| `just build` / `just build linux release` | host Linux binary in `build/linux-<arch>/<profile>/`        |
+| `just build arm64 release`                | Odroid `arm64` binary in `build/linux-arm64/release/`       |
+| `just build webos release`                | webOS IPK in `build/webos/release/`                         |
+| `just build android release`              | Android APK in `build/leantube-android-release.apk`         |
+| `just deb` / `just rpm`                   | Linux `.deb` and `.rpm` packages in `build/release/`        |
+| `just install <target> [dev/release]`     | install an existing artifact (`webos`, `odroid`, `android`) |
+| `just release <patch/minor/major>`        | run checks/tests, bump `app/appinfo.json`, commit, and tag  |
 
 ## image cache
 
@@ -41,7 +41,8 @@ available APIs rather than TV model:
 - **video plane**: `libAcbAPI` is loaded with `dlopen`. webOS 5+ removed it and
   exports a `webos_foreign` window instead (`option.windowId` in Starfish load).
 - **window**: created without high pixel density because webOS 3.5 rejects
-  `wl_surface.set_buffer_scale`.
+  `wl_surface.set_buffer_scale`. on 4K TVs, the webOS graphics plane is
+  hardware-locked to 1920x1080 (the separate video plane still plays 2160p HDR).
 - **seat**: `wl_seat` binds at protocol version 1 everywhere (version 4 broke
   key delivery on UJ630V).
 - **codec limits**: queried from firmware via `videoLimits`, falling back to
