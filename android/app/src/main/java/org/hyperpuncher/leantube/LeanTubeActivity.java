@@ -410,7 +410,7 @@ public class LeanTubeActivity extends SDLActivity {
 					snapFlags |= FLAG_PLAY_WHEN_READY;
 					if ((snapFlags & FLAG_ACTIVE) != 0) {
 						try {
-							startForegroundService(new Intent(LeanTubeActivity.this, LeanTubePlaybackService.class));
+							startService(new Intent(LeanTubeActivity.this, LeanTubePlaybackService.class));
 						} catch (IllegalStateException ignored) {}
 					}
 				} else {
@@ -786,9 +786,9 @@ public class LeanTubeActivity extends SDLActivity {
 				askedNotifications = true;
 				requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1001);
 			}
-			if (!startPaused) {
-				startForegroundService(new Intent(this, LeanTubePlaybackService.class));
-			}
+			try {
+				startService(new Intent(this, LeanTubePlaybackService.class));
+			} catch (IllegalStateException ignored) {}
 			updatePipParams();
 
 			mainHandler.removeCallbacks(pollRunnable);
