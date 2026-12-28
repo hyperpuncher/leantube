@@ -122,6 +122,27 @@ check_search_flow :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(!search.editing && page == saved_page, "outside click must dismiss without navigating")
 	edit_search(nil)
 	append_search_text("Linus Tech Tips")
+	clip_buf: string
+	search.editor.clipboard_user_data = &clip_buf
+	search.editor.set_clipboard = proc(data: rawptr, text: string) -> bool {
+		if text == "" {return false}
+		(^string)(data)^ = strings.clone(text, context.temp_allocator)
+		return true
+	}
+	search.editor.get_clipboard = proc(data: rawptr) -> (string, bool) {
+		return search_sanitize_paste((^string)(data)^), true
+	}
+	search_key(sdl.K_A, nil, sdl.KMOD_CTRL)
+	search_key(sdl.K_X, nil, sdl.KMOD_CTRL)
+	assert(strings.to_string(search.text) == "", "Ctrl+X must cut selected search text")
+	search_key(sdl.K_V, nil, sdl.KMOD_CTRL)
+	assert(strings.to_string(search.text) == "Linus Tech Tips", "Ctrl+V must paste clipboard text")
+	clip_buf = "hello\n\tworld"
+	search_key(sdl.K_A, nil, sdl.KMOD_CTRL)
+	search_key(sdl.K_V, nil, sdl.KMOD_CTRL)
+	assert(strings.to_string(search.text) == "hello world", "Ctrl+V must flatten multiline paste")
+	clear_search_input()
+	append_search_text("Linus Tech Tips")
 	search_key(sdl.K_END, nil)
 	for state in 0 ..< 3 {
 		key(sdl.K_RETURN)

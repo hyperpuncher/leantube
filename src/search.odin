@@ -112,6 +112,8 @@ edit_search :: proc(window: ^sdl.Window) {
 	edit.init(&search.editor, context.allocator, context.allocator)
 	edit.setup_once(&search.editor, &search.text)
 	search.editor.translate_by_grapheme = true
+	search.editor.set_clipboard = search_set_clipboard
+	search.editor.get_clipboard = search_get_clipboard
 	search.editing = true
 	if !start_text_input(window) {
 		close_search()
@@ -144,6 +146,42 @@ clear_search_input :: proc() {
 	update_text_input()
 	dirty = true
 }
+@(private = "file")
+search_set_clipboard :: proc(_: rawptr, text: string) -> bool {
+	if text == "" {return false}
+	return sdl.SetClipboardText(strings.clone_to_cstring(text, context.temp_allocator))
+}
+
+search_sanitize_paste :: proc(raw: string, allocator := context.temp_allocator) -> string {
+	if raw == "" {return ""}
+	lo, hi := edit.sorted_selection(&search.editor)
+	budget := MAX_SEARCH_BYTES - (strings.builder_len(search.text) - (hi - lo))
+	if budget <= 0 {return ""}
+	out: strings.Builder
+	strings.builder_init_len_cap(&out, 0, min(len(raw), budget), allocator)
+	prev_space := false
+	for r in raw {
+		ch := r
+		switch r {
+		case '\r', '\n', '\t':
+			if prev_space {continue}
+			ch = ' '
+		}
+		prev_space = ch == ' '
+		if strings.builder_len(out) + utf8.rune_size(ch) > budget {break}
+		strings.write_rune(&out, ch)
+	}
+	return strings.to_string(out)
+}
+
+@(private = "file")
+search_get_clipboard :: proc(_: rawptr) -> (string, bool) {
+	raw := sdl.GetClipboardText()
+	if raw == nil {return "", false}
+	defer sdl.free(raw)
+	return search_sanitize_paste(string(cstring(raw))), true
+}
+
 append_search_text :: proc(text: string) {
 	if !search.editing {return}
 	search.chip_focus = -1
@@ -228,7 +266,9 @@ search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}
 	case sdl.K_BACKSPACE:
 		command = ctrl ? .Delete_Word_Left : .Backspace
 	case sdl.K_DELETE:
-		command = ctrl ? .Delete_Word_Right : .Delete
+		command = ctrl ? .Delete_Word_Right : (shift ? .Cut : .Delete)
+	case sdl.K_INSERT:
+		if ctrl {command = .Copy} else if shift {command = .Paste}
 	case sdl.K_LEFT:
 		command = ctrl ? (shift ? .Select_Word_Left : .Word_Left) : (shift ? .Select_Left : .Left)
 	case sdl.K_RIGHT:
@@ -240,6 +280,12 @@ search_key :: proc(code: sdl.Keycode, window: ^sdl.Window, mods: sdl.Keymod = {}
 		command = shift ? .Select_End : .End
 	case sdl.K_A:
 		if ctrl {command = .Select_All}
+	case sdl.K_C:
+		if ctrl {command = .Copy}
+	case sdl.K_X:
+		if ctrl {command = .Cut}
+	case sdl.K_V:
+		if ctrl {command = .Paste}
 	case sdl.K_Z:
 		if ctrl {command = shift ? .Redo : .Undo}
 	case sdl.K_Y:
