@@ -25,8 +25,8 @@ fake_player :: proc(
 ) {
 	assert(id == "C5WDBA2i9nE")
 	append(&player_calls, profile)
-	if profile == .VisionOS || profile == .Android_VR {
-		assert(visitor == "test-session")
+	if profile == .TV_Samsung || profile == .VisionOS || profile == .Android_VR {
+		if profile != .TV_Samsung {assert(visitor == "test-session")}
 		if cancel_after_profile {cancel_player = true}
 		if profile_failure != .None {return {}, profile_failure}
 		return {url = strings.clone("https://media.example/video.webm")}, .None
@@ -46,20 +46,23 @@ resolver_tries_the_alternate_profile_when_direct_sources_are_unavailable :: proc
 		defer delete(stream.url)
 		testing.expect_value(t, error, .None)
 		testing.expect_value(t, strings.has_suffix(stream.url, "video.webm"), failure == .None)
-		testing.expect_value(t, player_calls[0], .VisionOS)
-		testing.expect_value(t, len(player_calls), failure == .None ? 1 : 3)
+		testing.expect_value(t, player_calls[0], .TV_Samsung)
+		testing.expect_value(t, len(player_calls), failure == .None ? 1 : 4)
 		if failure != .None {
-			testing.expect_value(t, player_calls[1], .Android_VR)
-			testing.expect_value(t, player_calls[2], .Android)
+			testing.expect_value(t, player_calls[1], .VisionOS)
+			testing.expect_value(t, player_calls[2], .Android_VR)
+			testing.expect_value(t, player_calls[3], .Android)
 		}
 	}
 	clear(&player_calls)
+	profile_failure = .Unavailable
 	stream, error := resolve(nil, "C5WDBA2i9nE", request = fake_player)
 	defer delete(stream.url)
 	testing.expect_value(t, error, .None)
 	testing.expect(t, strings.has_suffix(stream.url, "video.mp4"))
-	testing.expect_value(t, len(player_calls), 1)
-	testing.expect_value(t, player_calls[0], .Android)
+	testing.expect_value(t, len(player_calls), 2)
+	testing.expect_value(t, player_calls[0], .TV_Samsung)
+	testing.expect_value(t, player_calls[1], .Android)
 }
 
 @(test)

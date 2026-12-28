@@ -500,6 +500,7 @@ api_post :: proc(
 	endpoint: string,
 	payload: []u8,
 	profile: Profile = .Web,
+	visitor_data: string = "",
 	request: type_of(http.request) = http.request,
 ) -> (
 	http.Response,
@@ -553,7 +554,13 @@ api_post :: proc(
 	request_headers: [dynamic]string
 	defer delete(request_headers)
 	for header in headers {append(&request_headers, header)}
-	// Odin defers run at block exit. Keep this string until the request returns.
+	// Odin defers run at block exit. Keep these strings until the request returns.
+	visitor_header: string
+	defer delete(visitor_header)
+	if visitor_data != "" {
+		visitor_header = fmt.aprintf("X-Goog-Visitor-Id: %s", visitor_data)
+		append(&request_headers, visitor_header)
+	}
 	authorization: string
 	defer delete(authorization)
 	// Image workers use the Web profile. Check it first, so they never read the token.
@@ -695,7 +702,7 @@ resolve :: proc(
 ) {
 	if !video_id_valid(id) {return {}, .Invalid_Response}
 	if stop_when != nil && stop_when() {return {}, .Unavailable}
-	if access_token != "" {
+	{
 		stream, error := request(
 			client,
 			id,
@@ -899,7 +906,7 @@ player_request :: proc(
 	body, err := json.marshal(request)
 	if err != nil {return {}, .Invalid_Response}
 	defer delete(body)
-	response, error := api_post(client, "player", body, profile)
+	response, error := api_post(client, "player", body, profile, visitor_data)
 	if error != .None {return {}, error}
 	defer delete(response.body)
 	stream, parse_error := parse_player(
