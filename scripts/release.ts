@@ -11,7 +11,9 @@ const {
 const { id, version, type, title, largeIcon } = await Bun.file("app/appinfo.json").json();
 const repo = process.env.GITHUB_REPOSITORY ?? "hyperpuncher/leantube";
 const sourceUrl = `https://github.com/${repo}`;
-const iconUri = `https://raw.githubusercontent.com/${repo}/v${version}/app/${largeIcon}`;
+const rawBase = `https://raw.githubusercontent.com/${repo}/v${version}`;
+const iconUri = `${rawBase}/app/${largeIcon}`;
+const fullDescriptionUrl = `${rawBase}/packaging/webos/description.html`;
 const output = `build/release/${version}`;
 const filename = `${id}_${version}_arm.ipk`;
 const asset = assets.find((asset) => asset.name === filename);
@@ -31,7 +33,15 @@ const manifest = {
 	ipkSize: asset.size,
 };
 const packages = [
-	{ id, title, shortDescription, category: "multimedia", iconUri, manifest },
+	{
+		id,
+		title,
+		shortDescription,
+		fullDescriptionUrl,
+		category: "multimedia",
+		iconUri,
+		manifest,
+	},
 ];
 await Bun.write(`${output}/repo.json`, `${JSON.stringify({ packages }, null, "\t")}\n`);
 
