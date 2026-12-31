@@ -155,10 +155,11 @@ public class LeanTubeActivity extends SDLActivity {
 	private final Runnable pollRunnable = new Runnable() {
 		@Override
 		public void run() {
-			if (exoPlayer != null && (snapFlags & FLAG_ACTIVE) != 0) {
-				long pos = exoPlayer.getCurrentPosition();
-				long dur = exoPlayer.getDuration();
-				long buf = exoPlayer.getBufferedPosition();
+			ExoPlayer player = activePlayer();
+			if (player != null && (snapFlags & FLAG_ACTIVE) != 0) {
+				long pos = player.getCurrentPosition();
+				long dur = player.getDuration();
+				long buf = player.getBufferedPosition();
 				snapPositionMs = Math.max(0L, pos);
 				snapDurationMs = dur == C.TIME_UNSET ? 0L : Math.max(0L, dur);
 				snapBufferedMs = Math.max(0L, buf);
@@ -228,6 +229,7 @@ public class LeanTubeActivity extends SDLActivity {
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		LeanTubeHttp.init(this);
+		LeanTubePlaybackService.onActivityCreated();
 		super.onCreate(savedInstanceState);
 		captureIntent(getIntent());
 		if (mLayout != null) {
@@ -290,9 +292,10 @@ public class LeanTubeActivity extends SDLActivity {
 	@Override
 	protected void onStart() {
 		super.onStart();
-		if (exoPlayer != null && (snapFlags & FLAG_ACTIVE) != 0 && videoSurface != null) {
+		ExoPlayer player = activePlayer();
+		if (player != null && (snapFlags & FLAG_ACTIVE) != 0 && videoSurface != null) {
 			videoSurface.setVisibility(View.VISIBLE);
-			exoPlayer.setVideoSurfaceView(videoSurface);
+			player.setVideoSurfaceView(videoSurface);
 		}
 	}
 
@@ -353,8 +356,9 @@ public class LeanTubeActivity extends SDLActivity {
 
 	@Override
 	protected void onStop() {
-		if (exoPlayer != null && videoSurface != null && !isInPictureInPictureMode()) {
-			exoPlayer.clearVideoSurfaceView(videoSurface);
+		ExoPlayer player = activePlayer();
+		if (player != null && videoSurface != null && !isInPictureInPictureMode()) {
+			player.clearVideoSurfaceView(videoSurface);
 		}
 		super.onStop();
 	}
@@ -368,23 +372,15 @@ public class LeanTubeActivity extends SDLActivity {
 		}
 		mainHandler.removeCallbacks(pollRunnable);
 		restoreDisplayMode();
-		if (exoPlayer != null) {
-			if (playerListener != null) {
-				exoPlayer.removeListener(playerListener);
-				playerListener = null;
-			}
-			if (analyticsListener != null) {
-				exoPlayer.removeAnalyticsListener(analyticsListener);
-				analyticsListener = null;
-			}
-			if (videoSurface != null) {
-				exoPlayer.clearVideoSurfaceView(videoSurface);
-			}
-			if (isFinishing() && (snapFlags & FLAG_ACTIVE) == 0) {
-				stopService(new Intent(this, LeanTubePlaybackService.class));
-				LeanTubePlaybackService.releasePlayer();
-			}
-			exoPlayer = null;
+		detachPlayer();
+		LeanTubePlaybackService.onActivityDestroyed();
+		if (
+			!LeanTubePlaybackService.hasAttachedActivity()
+			&& isFinishing()
+			&& (snapFlags & FLAG_ACTIVE) == 0
+		) {
+			stopService(new Intent(this, LeanTubePlaybackService.class));
+			LeanTubePlaybackService.releasePlayer();
 		}
 		if (httpExecutor != null) {
 			httpExecutor.shutdown();
@@ -398,11 +394,41 @@ public class LeanTubeActivity extends SDLActivity {
 		}
 	}
 
+	@Nullable
+	private ExoPlayer activePlayer() {
+		if (exoPlayer != null && exoPlayer != LeanTubePlaybackService.peekPlayer()) {
+			detachPlayer();
+		}
+		return exoPlayer;
+	}
+
+	private void detachPlayer() {
+		if (exoPlayer == null) {
+			return;
+		}
+		if (exoPlayer == LeanTubePlaybackService.peekPlayer()) {
+			if (playerListener != null) {
+				exoPlayer.removeListener(playerListener);
+			}
+			if (analyticsListener != null) {
+				exoPlayer.removeAnalyticsListener(analyticsListener);
+			}
+			if (videoSurface != null) {
+				exoPlayer.clearVideoSurfaceView(videoSurface);
+			}
+		}
+		playerListener = null;
+		analyticsListener = null;
+		exoPlayer = null;
+	}
+
 	private ExoPlayer ensurePlayer() {
-		if (exoPlayer != null) {
+		ExoPlayer shared = LeanTubePlaybackService.getOrCreatePlayer(getApplicationContext());
+		if (exoPlayer == shared) {
 			return exoPlayer;
 		}
-		exoPlayer = LeanTubePlaybackService.getOrCreatePlayer(getApplicationContext());
+		detachPlayer();
+		exoPlayer = shared;
 		playerListener = new Player.Listener() {
 			@Override
 			public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
@@ -801,11 +827,12 @@ public class LeanTubeActivity extends SDLActivity {
 		mainHandler.post(() -> {
 			mainHandler.removeCallbacks(pollRunnable);
 			restoreDisplayMode();
-			if (exoPlayer != null) {
-				exoPlayer.stop();
-				exoPlayer.clearMediaItems();
+			ExoPlayer player = activePlayer();
+			if (player != null) {
+				player.stop();
+				player.clearMediaItems();
 				if (videoSurface != null) {
-					exoPlayer.clearVideoSurfaceView(videoSurface);
+					player.clearVideoSurfaceView(videoSurface);
 				}
 			}
 			stopService(new Intent(this, LeanTubePlaybackService.class));
@@ -823,16 +850,18 @@ public class LeanTubeActivity extends SDLActivity {
 
 	public void playerSetPaused(final boolean paused) {
 		mainHandler.post(() -> {
-			if (exoPlayer != null) {
-				exoPlayer.setPlayWhenReady(!paused);
+			ExoPlayer player = activePlayer();
+			if (player != null) {
+				player.setPlayWhenReady(!paused);
 			}
 		});
 	}
 
 	public void playerSetRate(final float rate) {
 		mainHandler.post(() -> {
-			if (exoPlayer != null && rate > 0f) {
-				exoPlayer.setPlaybackParameters(new PlaybackParameters(rate));
+			ExoPlayer player = activePlayer();
+			if (player != null && rate > 0f) {
+				player.setPlaybackParameters(new PlaybackParameters(rate));
 			}
 		});
 	}
@@ -840,8 +869,9 @@ public class LeanTubeActivity extends SDLActivity {
 	public void playerSeek(final long positionMs) {
 		snapPositionMs = Math.max(0L, positionMs);
 		mainHandler.post(() -> {
-			if (exoPlayer != null) {
-				exoPlayer.seekTo(Math.max(0L, positionMs));
+			ExoPlayer player = activePlayer();
+			if (player != null) {
+				player.seekTo(Math.max(0L, positionMs));
 			}
 		});
 	}

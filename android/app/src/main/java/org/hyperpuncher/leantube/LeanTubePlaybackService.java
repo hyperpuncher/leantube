@@ -18,7 +18,22 @@ import androidx.media3.session.MediaSessionService;
 @OptIn(markerClass = UnstableApi.class)
 public class LeanTubePlaybackService extends MediaSessionService {
 	private static ExoPlayer sharedPlayer;
+	private static int attachedActivities;
 	private MediaSession mediaSession;
+
+	public static synchronized void onActivityCreated() {
+		attachedActivities++;
+	}
+
+	public static synchronized void onActivityDestroyed() {
+		if (attachedActivities > 0) {
+			attachedActivities--;
+		}
+	}
+
+	public static synchronized boolean hasAttachedActivity() {
+		return attachedActivities > 0;
+	}
 
 	public static synchronized ExoPlayer getOrCreatePlayer(Context context) {
 		if (sharedPlayer != null) {
@@ -94,7 +109,9 @@ public class LeanTubePlaybackService extends MediaSessionService {
 			mediaSession.release();
 			mediaSession = null;
 		}
-		releasePlayer();
+		if (!hasAttachedActivity()) {
+			releasePlayer();
+		}
 		super.onDestroy();
 	}
 }
