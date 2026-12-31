@@ -59,6 +59,8 @@ Range_Reader :: struct {
 	redirect_cache_ok:                             bool,
 	redirect_max_age:                              i64,
 	hop_max_age:                                   i64,
+	cdn_stage:                                     u8,
+	slow_streak:                                   u8,
 }
 
 parse_content_range :: proc(line: string) -> (first, last, total: i64, ok: bool) {
@@ -352,12 +354,61 @@ range_cache_effective_url :: proc(r: ^Range_Reader) {
 	r.active_url_dirty = true
 }
 
+@(private = "file")
+range_rotate_cdn :: proc(r: ^Range_Reader, reason: string) {
+	if r.cdn_stage >= 2 {
+		if r.resolved_url != "" {
+			r.slow_streak = 0
+			range_clear_redirect(r)
+		}
+		return
+	}
+	cur_url := r.resolved_url != "" ? r.resolved_url : r.url
+	from_net, _ := googlevideo_network(cur_url)
+	cdn_mark_bad(cur_url)
+	next_url: string
+	next_stage: u8
+	ok := false
+	if r.cdn_stage == 0 {
+		if fb, fb_ok := googlevideo_fallback_url(r.url); fb_ok {
+			if !cdn_is_bad(fb) {
+				next_url, next_stage, ok = fb, 1, true
+			} else {
+				delete(fb)
+			}
+		}
+	}
+	if !ok {
+		if redir, r_ok := googlevideo_redirector_url(r.url); r_ok {
+			next_url, next_stage, ok = redir, 2, true
+		}
+	}
+	if !ok {return}
+	to_net, has_to := googlevideo_network(next_url)
+	log.warnf(
+		"reader: cdn rotate stage=%d reason=%s from=%s to=%s",
+		next_stage,
+		reason,
+		from_net != "" ? from_net : "origin",
+		has_to ? to_net : "redirector",
+	)
+	delete(r.url)
+	r.url = next_url
+	r.cdn_stage = next_stage
+	r.slow_streak = 0
+	range_clear_redirect(r)
+}
+
 range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool {
 	chunk := chunk_override > 0 ? chunk_override : r.block
 	if chunk <= 0 {return false}
 	end := at + i64(chunk) - 1
 	if r.total >= 0 {end = min(end, r.total - 1)}
 	if end < at {clear(&r.bytes); r.base = at; return true}
+
+	if !r.configured && r.cdn_stage == 0 && cdn_is_bad(r.url) {
+		range_rotate_cdn(r, "avoid_bad")
+	}
 
 	retries_left := max(r.max_retries, 0)
 	fresh := false
@@ -388,15 +439,27 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			r.total = r.length
 			r.base = at
 			range_cache_effective_url(r)
-			if fetch_elapsed >= 1500 * time.Millisecond {
+			elapsed_ms := i64(fetch_elapsed / time.Millisecond)
+			if elapsed_ms >= 1500 {
 				log.warnf(
 					"reader: slow range offset=%d bytes=%d ms=%d proto=%d retries=%d",
 					at,
 					len(r.bytes),
-					i64(fetch_elapsed / time.Millisecond),
+					elapsed_ms,
 					r.protocol,
 					r.retries,
 				)
+				min_bps := i64(chunk >= 1024 * 1024 ? 800_000 : 128_000)
+				if i64(len(r.bytes)) * 1000 < min_bps * elapsed_ms {
+					r.slow_streak += 1
+					if r.slow_streak >= 2 {
+						range_rotate_cdn(r, "slow_range")
+					}
+				} else {
+					r.slow_streak = 0
+				}
+			} else {
+				r.slow_streak = 0
 			}
 			return true
 		}
@@ -428,6 +491,11 @@ range_fetch :: proc(r: ^Range_Reader, at: i64, chunk_override: int = 0) -> bool 
 			at,
 			protocol,
 		)
+		if result == .E_OPERATION_TIMEDOUT ||
+		   result == .E_COULDNT_CONNECT ||
+		   result == .E_RECV_ERROR {
+			range_rotate_cdn(r, "timeout")
+		}
 		retries_left -= 1
 		r.retries += 1
 		fresh = true
