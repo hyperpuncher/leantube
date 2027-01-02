@@ -111,6 +111,7 @@ public class LeanTubePlaybackService extends MediaSessionService {
 		}
 		if (!hasAttachedActivity()) {
 			releasePlayer();
+			LeanTubeHttp.shutdown();
 		}
 		super.onDestroy();
 	}

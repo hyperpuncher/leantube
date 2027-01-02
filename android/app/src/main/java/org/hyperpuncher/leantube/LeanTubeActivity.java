@@ -59,7 +59,6 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
@@ -132,7 +131,6 @@ public class LeanTubeActivity extends SDLActivity {
 	@Nullable private Player.Listener playerListener;
 	@Nullable private AnalyticsListener analyticsListener;
 	private boolean askedNotifications;
-	@Nullable private ExecutorService httpExecutor;
 	@Nullable private ChunkedHttpDataSource.Factory videoChunkFactory;
 	@Nullable private ChunkedHttpDataSource.Factory audioChunkFactory;
 	@Nullable private ProgressiveMediaSource.Factory videoSourceFactory;
@@ -374,22 +372,22 @@ public class LeanTubeActivity extends SDLActivity {
 		restoreDisplayMode();
 		detachPlayer();
 		LeanTubePlaybackService.onActivityDestroyed();
-		if (
+		ExoPlayer shared = LeanTubePlaybackService.peekPlayer();
+		boolean backgroundPlaying =
+			shared != null && shared.getPlayWhenReady() && shared.getMediaItemCount() > 0;
+		boolean shutdownRuntime =
 			!LeanTubePlaybackService.hasAttachedActivity()
 			&& isFinishing()
 			&& (snapFlags & FLAG_ACTIVE) == 0
-		) {
+			&& !backgroundPlaying;
+		if (shutdownRuntime) {
 			stopService(new Intent(this, LeanTubePlaybackService.class));
 			LeanTubePlaybackService.releasePlayer();
-		}
-		if (httpExecutor != null) {
-			httpExecutor.shutdown();
-			httpExecutor = null;
 		}
 		videoSourceFactory = null;
 		audioSourceFactory = null;
 		super.onDestroy();
-		if (isFinishing()) {
+		if (shutdownRuntime) {
 			LeanTubeHttp.shutdown();
 		}
 	}
@@ -580,19 +578,10 @@ public class LeanTubeActivity extends SDLActivity {
 		Object engine = LeanTubeHttp.getHttpEngine();
 		if (engine != null && LeanTubeHttp.hasHttpEngine()) {
 			try {
-				httpExecutor = Executors.newCachedThreadPool(r -> {
-					Thread t = new Thread(r, "LeanTube-HTTP");
-					t.setDaemon(true);
-					return t;
-				});
-				primaryFactory = HttpEngineSupport.createFactory(engine, httpExecutor);
+				primaryFactory = HttpEngineSupport.createFactory(engine, LeanTubeHttp.getExecutor());
 				fallbackFactory = tcpFactory;
 				Log.i(TAG, "ExoPlayer HTTP transport=HttpEngine(HTTP/2) fallback=TCP");
 			} catch (Throwable t) {
-				if (httpExecutor != null) {
-					httpExecutor.shutdown();
-					httpExecutor = null;
-				}
 				Log.w(TAG, "HttpEngine unavailable err=" + t.getClass().getSimpleName());
 			}
 		} else {

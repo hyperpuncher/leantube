@@ -16,6 +16,8 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class LeanTubeHttp {
 	private static final String TAG = "LeanTube";
@@ -23,6 +25,7 @@ public final class LeanTubeHttp {
 
 	private static final Object engineLock = new Object();
 	@Nullable private static volatile Object sharedEngine;
+	@Nullable private static volatile ExecutorService sharedExecutor;
 
 	private LeanTubeHttp() {}
 
@@ -84,14 +87,37 @@ public final class LeanTubeHttp {
 		return sharedEngine;
 	}
 
+	static ExecutorService getExecutor() {
+		ExecutorService exec = sharedExecutor;
+		if (exec != null && !exec.isShutdown()) {
+			return exec;
+		}
+		synchronized (engineLock) {
+			if (sharedExecutor == null || sharedExecutor.isShutdown()) {
+				sharedExecutor = Executors.newCachedThreadPool(r -> {
+					Thread t = new Thread(r, "LeanTube-HTTP");
+					t.setDaemon(true);
+					return t;
+				});
+			}
+			return sharedExecutor;
+		}
+	}
+
 	static void shutdown() {
 		Object engine;
+		ExecutorService exec;
 		synchronized (engineLock) {
 			engine = sharedEngine;
 			sharedEngine = null;
+			exec = sharedExecutor;
+			sharedExecutor = null;
 		}
 		if (engine != null && hasHttpEngine()) {
 			HttpEngineSupport.shutdown(engine);
+		}
+		if (exec != null) {
+			exec.shutdown();
 		}
 	}
 
