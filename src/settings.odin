@@ -6,19 +6,51 @@ import "core:strings"
 import "core:sync/chan"
 import sdl "vendor:sdl3"
 
+Settings_Category :: enum {
+	Playback,
+	Sections,
+	Diagnostics,
+}
+
+Settings_Picker :: enum {
+	None,
+	Default_Section,
+	Default_Quality,
+}
+
 Settings_State :: struct {
-	open:          bool,
-	selected:      int,
-	focus_pending: bool,
-	limit_buf:     [32]u8,
-	log_uploading: bool,
-	log_url:       string,
-	log_qr:        ^sdl.Texture,
+	open:            bool,
+	category:        Settings_Category,
+	in_content:      bool,
+	selected:        int,
+	picker:          Settings_Picker,
+	picker_selected: int,
+	focus_pending:   bool,
+	limit_buf:       [32]u8,
+	summary_buf:     [64]u8,
+	log_uploading:   bool,
+	log_url:         string,
+	log_qr:          ^sdl.Texture,
 }
 
 settings: Settings_State
 
-SETTINGS_FIXED_ROWS :: 2
+@(private = "file")
+SETTINGS_CAT_LABELS := [Settings_Category]string {
+	.Playback    = "Playback",
+	.Sections    = "Sections",
+	.Diagnostics = "Diagnostics",
+}
+
+@(private = "file")
+SETTINGS_CAT_ICONS := [Settings_Category]Icon {
+	.Playback    = .Plays,
+	.Sections    = .Layout_List,
+	.Diagnostics = .Bug,
+}
+
+@(private = "file")
+SETTINGS_VERSION :: "v" + APP_VERSION
 
 @(private = "file")
 toggle_section_with_notice :: proc(index: int) {
@@ -34,13 +66,83 @@ toggle_section_with_notice :: proc(index: int) {
 }
 
 @(private = "file")
-settings_log_row_index :: proc() -> int {
-	return SETTINGS_FIXED_ROWS + len(app_config.sections)
+settings_category_row_count :: proc(cat: Settings_Category) -> int {
+	switch cat {
+	case .Playback:
+		return 2
+	case .Sections:
+		return len(app_config.sections)
+	case .Diagnostics:
+		return 1
+	}
+	return 0
 }
 
 @(private = "file")
-settings_row_count :: proc() -> int {
-	return settings_log_row_index() + 1
+visible_default_sections :: proc(buf: ^[len(Navigation)]Navigation) -> []Navigation {
+	n := 0
+	for s in app_config.sections {
+		if s.visible {
+			buf[n] = s.id
+			n += 1
+		}
+	}
+	return buf[:n]
+}
+
+@(private = "file")
+open_settings_picker :: proc(kind: Settings_Picker) {
+	settings.picker = kind
+	settings.picker_selected = 0
+	switch kind {
+	case .None:
+	case .Default_Section:
+		buf: [len(Navigation)]Navigation
+		items := visible_default_sections(&buf)
+		cur := config_effective_default_section()
+		for item, i in items {
+			if item == cur {settings.picker_selected = i; break}
+		}
+	case .Default_Quality:
+		settings.picker_selected = int(app_config.default_quality)
+	}
+	dirty = true
+}
+
+@(private = "file")
+apply_settings_picker :: proc(index: int) {
+	switch settings.picker {
+	case .None:
+		return
+	case .Default_Section:
+		buf: [len(Navigation)]Navigation
+		items := visible_default_sections(&buf)
+		if index >= 0 && index < len(items) {
+			app_config.default_section = items[index]
+			_ = save_config()
+		}
+	case .Default_Quality:
+		if index >= 0 && index < len(QUALITY_PREFS) {
+			app_config.default_quality = Quality_Preference(index)
+			_ = save_config()
+		}
+	}
+	settings.picker = .None
+	dirty = true
+}
+
+@(private = "file")
+picker_option_count :: proc() -> int {
+	switch settings.picker {
+	case .None:
+		return 0
+	case .Default_Section:
+		buf: [len(Navigation)]Navigation
+		return len(visible_default_sections(&buf))
+	case .Default_Quality:
+		return len(QUALITY_PREFS)
+	}
+	return 0
 }
 
 @(private = "file")
@@ -102,13 +204,18 @@ open_settings :: proc() {
 	close_card_menu()
 	close_channel_sort()
 	settings.open = true
+	settings.category = .Playback
+	settings.in_content = !mobile_portrait()
 	settings.selected = 0
+	settings.picker = .None
 	settings.focus_pending = true
 	dirty = true
 }
 
 close_settings :: proc() {
+	if !settings.open {return}
 	clear_exported_log()
+	settings.picker = .None
 	settings.open = false
 	buf: [len(Navigation)]Navigation
 	items := config_visible_rail(&buf)
@@ -121,52 +228,96 @@ close_settings :: proc() {
 }
 
 settings_key :: proc(code: sdl.Keycode) {
+	if settings.picker != .None {
+		count := picker_option_count()
+		switch code {
+		case sdl.K_ESCAPE, sdl.K_AC_BACK:
+			settings.picker = .None
+		case sdl.K_UP:
+			settings.picker_selected = max(0, settings.picker_selected - 1)
+		case sdl.K_DOWN:
+			settings.picker_selected = min(max(0, count - 1), settings.picker_selected + 1)
+		case sdl.K_RETURN, sdl.K_KP_ENTER:
+			apply_settings_picker(settings.picker_selected)
+		}
+		dirty = true
+		return
+	}
+
 	if code == sdl.K_ESCAPE || code == sdl.K_AC_BACK {
+		if settings.in_content && mobile_portrait() {
+			settings.in_content = false
+			dirty = true
+			return
+		}
 		close_settings()
 		return
 	}
-	count := settings_row_count()
+	if !settings.in_content {
+		cat_count := len(Settings_Category)
+		switch code {
+		case sdl.K_UP:
+			settings.category = Settings_Category(max(0, int(settings.category) - 1))
+			settings.selected = 0
+		case sdl.K_DOWN:
+			settings.category = Settings_Category(min(cat_count - 1, int(settings.category) + 1))
+			settings.selected = 0
+		case sdl.K_RIGHT, sdl.K_RETURN, sdl.K_KP_ENTER:
+			settings.in_content = true
+			settings.selected = 0
+			settings.focus_pending = true
+		case sdl.K_LEFT:
+			close_settings()
+			return
+		}
+		dirty = true
+		return
+	}
+
+	count := settings_category_row_count(settings.category)
 	switch code {
 	case sdl.K_UP:
 		settings.selected = max(0, settings.selected - 1)
 		settings.focus_pending = true
 	case sdl.K_DOWN:
-		settings.selected = min(count - 1, settings.selected + 1)
+		settings.selected = min(max(0, count - 1), settings.selected + 1)
 		settings.focus_pending = true
-	case sdl.K_LEFT, sdl.K_RIGHT:
-		delta := code == sdl.K_LEFT ? -1 : 1
-		switch settings.selected {
-		case 0:
-			config_cycle_default_section(delta)
-			_ = save_config()
-		case 1:
-			config_cycle_default_quality(delta)
-			_ = save_config()
-		case:
-			if settings.selected < settings_log_row_index() &&
-			   config_move_section(settings.selected - SETTINGS_FIXED_ROWS, delta) {
-				settings.selected += delta
+	case sdl.K_LEFT:
+		switch settings.category {
+		case .Playback, .Diagnostics:
+			settings.in_content = false
+		case .Sections:
+			if config_move_section(settings.selected, -1) {
+				settings.selected = max(0, settings.selected - 1)
+				settings.focus_pending = true
+				_ = save_config()
+			} else {
+				settings.in_content = false
+			}
+		}
+	case sdl.K_RIGHT:
+		switch settings.category {
+		case .Playback:
+			open_settings_picker(settings.selected == 0 ? .Default_Section : .Default_Quality)
+		case .Sections:
+			if config_move_section(settings.selected, 1) {
+				settings.selected = min(count - 1, settings.selected + 1)
 				settings.focus_pending = true
 				_ = save_config()
 			}
+		case .Diagnostics:
 		}
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
-		switch settings.selected {
-		case 0:
-			config_cycle_default_section(1)
-			_ = save_config()
-		case 1:
-			config_cycle_default_quality(1)
-			_ = save_config()
-		case:
-			if settings.selected == settings_log_row_index() {
-				if settings.log_url != "" {
-					copy_log_url()
-				} else {
-					start_log_export()
-				}
+		switch settings.category {
+		case .Playback:
+			open_settings_picker(settings.selected == 0 ? .Default_Section : .Default_Quality)
+		case .Sections:
+			toggle_section_with_notice(settings.selected)
+		case .Diagnostics:
+			if settings.log_url != "" {
+				copy_log_url()
 			} else {
-				toggle_section_with_notice(settings.selected - SETTINGS_FIXED_ROWS)
+				start_log_export()
 			}
 		}
 	}
@@ -174,96 +325,169 @@ settings_key :: proc(code: sdl.Keycode) {
 }
 
 settings_pointer :: proc(activate: bool) {
-	if activate && pointer_outside(clay.ID("settings-menu")) {
-		close_settings()
-		return
-	}
-	if pointer_hit(clay.ID("settings-close")) {
-		if activate {close_settings()}
-		return
-	}
-	if pointer_hit(clay.ID("settings-row", 0)) {
-		settings.selected = 0
-		if activate {
-			config_cycle_default_section(1)
-			_ = save_config()
+	if settings.picker != .None {
+		if activate && pointer_outside(clay.ID("settings-picker")) {
+			settings.picker = .None
+			dirty = true
+			return
+		}
+		count := picker_option_count()
+		for i in 0 ..< count {
+			if pointer_hit(clay.ID("settings-picker-option", u32(i))) {
+				settings.picker_selected = i
+				if activate {apply_settings_picker(i)}
+				return
+			}
 		}
 		return
 	}
-	if pointer_hit(clay.ID("settings-row", 1)) {
-		settings.selected = 1
+
+	portrait := mobile_portrait()
+	if portrait && settings.in_content && pointer_hit(clay.ID("settings-back")) {
 		if activate {
-			config_cycle_default_quality(1)
-			_ = save_config()
+			settings.in_content = false
+			dirty = true
 		}
 		return
 	}
-	for _, i in app_config.sections {
-		row_index := SETTINGS_FIXED_ROWS + i
-		up_id := clay.ID("settings-up", u32(i))
-		down_id := clay.ID("settings-down", u32(i))
-		if pointer_hit(up_id) {
-			settings.selected = row_index
-			if activate && config_move_section(i, -1) {
-				settings.selected = max(SETTINGS_FIXED_ROWS, row_index - 1)
-				_ = save_config()
+	for cat in Settings_Category {
+		if pointer_hit(clay.ID("settings-cat", u32(cat))) {
+			if activate {
+				if settings.category != cat {
+					settings.category = cat
+					settings.selected = 0
+				}
+				settings.picker = .None
+				settings.in_content = true
+				settings.focus_pending = true
+				dirty = true
 			}
 			return
 		}
-		if pointer_hit(down_id) {
-			settings.selected = row_index
-			if activate && config_move_section(i, 1) {
-				settings.selected = min(settings_row_count() - 1, row_index + 1)
-				_ = save_config()
+	}
+	if portrait && !settings.in_content {return}
+
+	switch settings.category {
+	case .Playback:
+		pickers := [2]Settings_Picker{.Default_Section, .Default_Quality}
+		for kind, i in pickers {
+			if pointer_hit(clay.ID("settings-row", u32(i))) {
+				if activate {
+					settings.in_content = true
+					settings.selected = i
+					open_settings_picker(kind)
+				}
+				return
+			}
+		}
+	case .Sections:
+		for _, i in app_config.sections {
+			up_id := clay.ID("settings-up", u32(i))
+			down_id := clay.ID("settings-down", u32(i))
+			if pointer_hit(up_id) {
+				if activate && config_move_section(i, -1) {
+					settings.in_content = true
+					settings.selected = max(0, i - 1)
+					_ = save_config()
+				}
+				return
+			}
+			if pointer_hit(down_id) {
+				if activate && config_move_section(i, 1) {
+					settings.in_content = true
+					settings.selected = min(len(app_config.sections) - 1, i + 1)
+					_ = save_config()
+				}
+				return
+			}
+			if (pointer_hit(clay.ID("settings-toggle", u32(i))) ||
+				   pointer_hit(clay.ID("settings-row", u32(i)))) &&
+			   !press_over(up_id) &&
+			   !press_over(down_id) {
+				if activate {
+					settings.in_content = true
+					settings.selected = i
+					toggle_section_with_notice(i)
+				}
+				return
+			}
+		}
+	case .Diagnostics:
+		if pointer_hit(clay.ID("settings-row", 0)) {
+			if activate {
+				settings.in_content = true
+				settings.selected = 0
+				start_log_export()
 			}
 			return
 		}
-		if (pointer_hit(clay.ID("settings-toggle", u32(i))) ||
-			   pointer_hit(clay.ID("settings-row", u32(row_index)))) &&
-		   !press_over(up_id) &&
-		   !press_over(down_id) {
-			settings.selected = row_index
-			if activate {toggle_section_with_notice(i)}
+		if settings.log_url != "" && pointer_hit(clay.ID("settings-log-card")) {
+			if activate {copy_log_url()}
 			return
 		}
-	}
-	log_row := settings_log_row_index()
-	if pointer_hit(clay.ID("settings-row", u32(log_row))) {
-		settings.selected = log_row
-		if activate {start_log_export()}
-		return
-	}
-	if settings.log_url != "" && pointer_hit(clay.ID("settings-log-card")) {
-		if activate {copy_log_url()}
-		return
 	}
 }
 
 @(private = "file")
-settings_option_row :: proc(row_index: u32, title, value, value_id: string) {
-	focused := !touch_mode && settings.selected == int(row_index)
+m3_card_corners :: proc(first, last: bool) -> clay.CornerRadius {
+	outer := scaled(22)
+	inner := scaled(6)
+	top := first ? outer : inner
+	bot := last ? outer : inner
+	return {topLeft = top, topRight = top, bottomLeft = bot, bottomRight = bot}
+}
+
+@(private = "file")
+settings_option_row :: proc(
+	row_index: u32,
+	title, subtitle, value, value_id: string,
+	corners: clay.CornerRadius = {},
+) {
+	focused :=
+		!touch_mode &&
+		settings.picker == .None &&
+		settings.in_content &&
+		settings.selected == int(row_index)
+	hovered :=
+		!focused && settings.picker == .None && pointer_hovered(clay.ID("settings-row", row_index))
+	bg := focused || hovered ? COLOR_HOVER : COLOR_SURFACE
+	pill_h := scaled(view.mobile ? 40 : 36)
 	if clay.UI(clay.ID("settings-row", row_index))(
 	{
 		layout = {
 			sizing = {
 				width = clay.SizingGrow({}),
-				height = clay.SizingFixed(scaled(view.mobile ? 72 : 64)),
+				height = clay.SizingFit({min = scaled(view.mobile ? 80 : 72)}),
 			},
-			padding = padding(16, 16, 8, 8),
+			padding = padding(20, 20, 14, 14),
 			childGap = spacing(16),
 			childAlignment = {y = .Center},
 		},
-		backgroundColor = focused ? COLOR_HOVER : COLOR_SURFACE,
-		cornerRadius = clay.CornerRadiusAll(scaled(12)),
+		backgroundColor = bg,
+		cornerRadius = corners,
 	},
 	) {
-		label(title, .Small)
-		if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({})},
+				layoutDirection = .TopToBottom,
+				childGap = spacing(3),
+			},
+		},
+		) {
+			label(title, .Small, COLOR_TEXT, .Words)
+			if subtitle != "" {label(subtitle, .Caption, COLOR_MUTED, .Words)}
+		}
 		if clay.UI(clay.ID(value_id))(
 		{
-			layout = {padding = padding(14, 14, 6, 6)},
+			layout = {
+				sizing = {height = clay.SizingFixed(pill_h)},
+				padding = padding(16, 16, 0, 0),
+				childAlignment = {y = .Center},
+			},
 			backgroundColor = focused ? COLOR_TEXT : COLOR_CONTROL,
-			cornerRadius = clay.CornerRadiusAll(scaled(8)),
+			cornerRadius = clay.CornerRadiusAll(pill_h / 2),
 		},
 		) {
 			label(value, .Small, focused ? COLOR_BACKGROUND : COLOR_TEXT)
@@ -273,169 +497,286 @@ settings_option_row :: proc(row_index: u32, title, value, value_id: string) {
 
 @(private = "file")
 settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled: bool) {
-	hovered := enabled && pointer_hovered(id)
+	hovered := enabled && settings.picker == .None && pointer_hovered(id)
 	bg := hovered ? COLOR_TRACK : (enabled ? COLOR_CONTROL : COLOR_CONTROL_DIM)
+	size := scaled(view.mobile ? 44 : 40)
 	if clay.UI(id)(
 	{
 		layout = {
-			sizing = {
-				width = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
-				height = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
-			},
+			sizing = {width = clay.SizingFixed(size), height = clay.SizingFixed(size)},
 			childAlignment = {x = .Center, y = .Center},
 		},
 		backgroundColor = bg,
-		cornerRadius = clay.CornerRadiusAll(scaled(8)),
+		cornerRadius = clay.CornerRadiusAll(size / 2),
 	},
 	) {
-		icon(glyph, 22, enabled ? nil : &TINT_DISABLED)
+		icon(glyph, 20, enabled ? nil : &TINT_DISABLED)
 	}
 }
 
-settings_layout :: proc() {
-	modal_scrim()
-	portrait := mobile_portrait()
-	width := min(scaled(760), safe_width() - scaled(portrait ? 24 : 64))
-	max_height := safe_height() - scaled(portrait ? 32 : 64)
-	radius := scaled(24)
-	if clay.UI(clay.ID("settings-menu"))(
-	{
-		layout = {
-			sizing = {
-				width = clay.SizingFixed(width),
-				height = clay.SizingFit({max = max_height}),
-			},
-			padding = clay.PaddingAll(1),
-		},
-		userData = &POPUP_SHADOW,
-		backgroundColor = COLOR_BORDER,
-		cornerRadius = clay.CornerRadiusAll(radius),
-		floating = {
-			attachTo = .Root,
-			attachment = {element = .CenterCenter, parent = .CenterCenter},
-			zIndex = 11,
-		},
-	},
-	) {
-		if clay.UI()(
+@(private = "file")
+settings_switch :: proc(id: clay.ElementId, on, enabled: bool) {
+	track_w := scaled(view.mobile ? 56 : 52)
+	track_h := scaled(view.mobile ? 34 : 30)
+	if on {
+		knob := track_h - scaled(8)
+		if clay.UI(id)(
 		{
 			layout = {
-				sizing = {
-					width = clay.SizingGrow({}),
-					height = clay.SizingFit({max = max_height - 2}),
-				},
-				layoutDirection = .TopToBottom,
-				childGap = spacing(portrait ? 8 : 12),
-				padding = clay.PaddingAll(spacing(portrait ? 16 : 24)),
+				sizing = {width = clay.SizingFixed(track_w), height = clay.SizingFixed(track_h)},
+				padding = clay.PaddingAll(u16(scaled(4))),
+				childAlignment = {x = .Right, y = .Center},
 			},
-			backgroundColor = COLOR_SURFACE,
-			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
+			backgroundColor = COLOR_TEXT,
+			cornerRadius = clay.CornerRadiusAll(track_h / 2),
 		},
 		) {
 			if clay.UI()(
 			{
 				layout = {
-					sizing = {width = clay.SizingGrow({})},
-					childGap = spacing(12),
-					childAlignment = {y = .Center},
-					padding = padding(12, 6, 4, 8),
+					sizing = {width = clay.SizingFixed(knob), height = clay.SizingFixed(knob)},
 				},
+				backgroundColor = COLOR_BACKGROUND,
+				cornerRadius = clay.CornerRadiusAll(knob / 2),
 			},
-			) {
+			) {}
+		}
+		return
+	}
+	border_w := u16(max(1, int(scaled(2))))
+	knob := track_h - scaled(14)
+	outline := enabled ? COLOR_MUTED : COLOR_CONTROL
+	if clay.UI(id)(
+	{
+		layout = {
+			sizing = {width = clay.SizingFixed(track_w), height = clay.SizingFixed(track_h)},
+			padding = clay.PaddingAll(border_w),
+		},
+		backgroundColor = outline,
+		cornerRadius = clay.CornerRadiusAll(track_h / 2),
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				padding = clay.PaddingAll(u16(max(1, int(scaled(5)) - int(border_w)))),
+				childAlignment = {x = .Left, y = .Center},
+			},
+			backgroundColor = COLOR_CONTROL_DIM,
+			cornerRadius = clay.CornerRadiusAll(max(0, track_h / 2 - f32(border_w))),
+		},
+		) {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingFixed(knob), height = clay.SizingFixed(knob)},
+				},
+				backgroundColor = outline,
+				cornerRadius = clay.CornerRadiusAll(knob / 2),
+			},
+			) {}
+		}
+	}
+}
+
+@(private = "file")
+settings_radio :: proc(selected, focused: bool, row_bg: clay.Color) {
+	outer := scaled(22)
+	inner := scaled(10)
+	ring_w := u16(max(1, int(scaled(2))))
+	ring_color := focused ? COLOR_BACKGROUND : (selected ? COLOR_TEXT : COLOR_MUTED)
+	if clay.UI()(
+	{
+		layout = {
+			sizing = {width = clay.SizingFixed(outer), height = clay.SizingFixed(outer)},
+			padding = clay.PaddingAll(ring_w),
+		},
+		backgroundColor = ring_color,
+		cornerRadius = clay.CornerRadiusAll(outer / 2),
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				childAlignment = {x = .Center, y = .Center},
+			},
+			backgroundColor = row_bg,
+			cornerRadius = clay.CornerRadiusAll(max(0, outer / 2 - f32(ring_w))),
+		},
+		) {
+			if selected {
 				if clay.UI()(
 				{
 					layout = {
-						sizing = {width = clay.SizingGrow({})},
-						layoutDirection = .TopToBottom,
-						childGap = spacing(4),
+						sizing = {
+							width = clay.SizingFixed(inner),
+							height = clay.SizingFixed(inner),
+						},
 					},
+					backgroundColor = ring_color,
+					cornerRadius = clay.CornerRadiusAll(inner / 2),
 				},
-				) {
-					label("Settings", .Heading)
-					label(
-						touch_mode ? "Tap to change or toggle, arrows to reorder" : "Left and right change or reorder, Enter toggles",
-						.Caption,
-						COLOR_MUTED,
-					)
-				}
-				modal_close_button(clay.ID("settings-close"))
+				) {}
 			}
-			if clay.UI(clay.ID("settings-scroll"))(
+		}
+	}
+}
+
+@(private = "file")
+settings_picker_layout :: proc() {
+	if settings.picker == .None {return}
+	modal_scrim()
+	portrait := mobile_portrait()
+	width := min(scaled(420), safe_width() - scaled(portrait ? 32 : 64))
+	radius := scaled(28)
+	row_h := scaled(view.mobile ? 56 : 50)
+	title := settings.picker == .Default_Section ? "Default section" : "Default quality"
+	if clay.UI(clay.ID("settings-picker"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingFixed(width)},
+			layoutDirection = .TopToBottom,
+			padding = clay.PaddingAll(spacing(20)),
+			childGap = spacing(4),
+		},
+		userData = &POPUP_SHADOW,
+		backgroundColor = COLOR_SURFACE,
+		cornerRadius = clay.CornerRadiusAll(radius),
+		floating = {
+			attachTo = .Root,
+			attachment = {element = .CenterCenter, parent = .CenterCenter},
+			zIndex = 12,
+		},
+	},
+	) {
+		if clay.UI()({layout = {padding = padding(12, 12, 4, 12)}}) {
+			label(title, .Heading)
+		}
+		sec_buf: [len(Navigation)]Navigation
+		sec_items := visible_default_sections(&sec_buf)
+		cur_sec := config_effective_default_section()
+		count := settings.picker == .Default_Section ? len(sec_items) : len(QUALITY_PREFS)
+		for i in 0 ..< count {
+			opt_id := clay.ID("settings-picker-option", u32(i))
+			focused := !touch_mode && settings.picker_selected == i
+			hovered := !focused && pointer_hovered(opt_id)
+			opt_label: string
+			active: bool
+			if settings.picker == .Default_Section {
+				opt_label = NAV_ITEMS[sec_items[i]].label
+				active = sec_items[i] == cur_sec
+			} else {
+				opt_label = QUALITY_PREFS[Quality_Preference(i)].label
+				active = Quality_Preference(i) == app_config.default_quality
+			}
+			bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
+			fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
+			if clay.UI(opt_id)(
 			{
 				layout = {
-					sizing = {
-						width = clay.SizingGrow({}),
-						height = clay.SizingFit(
-							{max = max(scaled(120), max_height - scaled(136))},
-						),
-					},
-					layoutDirection = .TopToBottom,
-					childGap = spacing(8),
+					sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(row_h)},
+					padding = padding(16, 16, 0, 0),
+					childGap = spacing(14),
+					childAlignment = {y = .Center},
 				},
-				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+				backgroundColor = bg,
+				cornerRadius = clay.CornerRadiusAll(row_h / 2),
 			},
 			) {
+				settings_radio(active, focused, bg)
+				label(opt_label, .Small, fg)
+			}
+		}
+	}
+}
+
+@(private = "file")
+settings_active_pane :: proc() {
+	if clay.UI(clay.ID("settings-scroll"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+			layoutDirection = .TopToBottom,
+			childGap = spacing(10),
+		},
+		clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+	},
+	) {
+		if settings.category == .Sections && view.mobile {
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingGrow({})},
+					padding = padding(10, 10, 0, 2),
+					childAlignment = {y = .Center},
+				},
+			},
+			) {
+				limit_text := fmt.bprintf(
+					settings.limit_buf[:],
+					"%d of %d feed tabs",
+					config_visible_feed_section_count(),
+					MOBILE_MAX_SECTIONS,
+				)
+				label(limit_text, .Caption, COLOR_MUTED)
+			}
+		}
+
+		// Material Design 3 segmented tonal card group.
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({})},
+				layoutDirection = .TopToBottom,
+				childGap = spacing(3),
+			},
+		},
+		) {
+			switch settings.category {
+			case .Playback:
 				settings_option_row(
 					0,
 					"Default section",
+					"Screen opened on launch",
 					NAV_ITEMS[config_effective_default_section()].label,
 					"settings-default-section-value",
+					m3_card_corners(true, false),
 				)
 				settings_option_row(
 					1,
 					"Default quality",
+					"Preferred stream resolution",
 					QUALITY_PREFS[app_config.default_quality].label,
 					"settings-default-quality-value",
+					m3_card_corners(false, true),
 				)
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(1)},
-					},
-					backgroundColor = COLOR_HOVER,
-				},
-				) {}
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {width = clay.SizingGrow({})},
-						padding = padding(12, 12, 12, 4),
-						childAlignment = {y = .Center},
-					},
-				},
-				) {
-					label("Sections", .Caption, COLOR_MUTED)
-					if view.mobile {
-						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
-						limit_text := fmt.bprintf(
-							settings.limit_buf[:],
-							"%d of %d feed tabs",
-							config_visible_feed_section_count(),
-							MOBILE_MAX_SECTIONS,
-						)
-						label(limit_text, .Caption, COLOR_MUTED)
-					}
-				}
+			case .Sections:
 				for section, i in app_config.sections {
-					row_index := SETTINGS_FIXED_ROWS + i
-					focused := !touch_mode && settings.selected == row_index
+					focused :=
+						!touch_mode &&
+						settings.picker == .None &&
+						settings.in_content &&
+						settings.selected == i
+					hovered := !focused && pointer_hovered(clay.ID("settings-row", u32(i)))
 					item := NAV_ITEMS[section.id]
-					if clay.UI(clay.ID("settings-row", u32(row_index)))(
+					if clay.UI(clay.ID("settings-row", u32(i)))(
 					{
 						layout = {
 							sizing = {
 								width = clay.SizingGrow({}),
 								height = clay.SizingFixed(scaled(view.mobile ? 72 : 64)),
 							},
-							padding = padding(16, 12, 6, 6),
+							padding = padding(20, 18, 6, 6),
 							childGap = spacing(12),
 							childAlignment = {y = .Center},
 						},
-						backgroundColor = focused ? COLOR_HOVER : COLOR_SURFACE,
-						cornerRadius = clay.CornerRadiusAll(scaled(12)),
+						backgroundColor = focused || hovered ? COLOR_HOVER : COLOR_SURFACE,
+						cornerRadius = m3_card_corners(i == 0, i + 1 == len(app_config.sections)),
 					},
 					) {
-						icon(item.icon, 26, section.visible ? nil : &TINT_MUTED)
+						icon(item.icon, 24, section.visible ? nil : &TINT_MUTED)
 						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
 							label(item.label, .Small, section.visible ? COLOR_TEXT : COLOR_MUTED)
 						}
@@ -445,74 +786,50 @@ settings_layout :: proc() {
 							.Chevron_Down,
 							i + 1 < len(app_config.sections),
 						)
-						toggle_id := clay.ID("settings-toggle", u32(i))
-						can_show := config_can_show_section(i)
-						toggle_hover := can_show && pointer_hovered(toggle_id)
-						toggle_tint :=
-							section.visible ? nil : (can_show ? &TINT_MUTED : &TINT_DISABLED)
-						toggle_color :=
-							section.visible ? COLOR_TEXT : (can_show ? COLOR_MUTED : COLOR_TRACK)
-						if clay.UI(toggle_id)(
-						{
-							layout = {
-								sizing = {
-									width = clay.SizingFixed(scaled(view.mobile ? 136 : 128)),
-									height = clay.SizingFixed(scaled(view.mobile ? 56 : 44)),
-								},
-								padding = padding(12, 12, 0, 0),
-								childGap = spacing(8),
-								childAlignment = {x = .Center, y = .Center},
-							},
-							backgroundColor = toggle_hover ? COLOR_TRACK : (section.visible ? COLOR_CONTROL : COLOR_CONTROL_DIM),
-							cornerRadius = clay.CornerRadiusAll(scaled(8)),
-						},
-						) {
-							icon(section.visible ? .Show : .Hide, 20, toggle_tint)
-							label(section.visible ? "Shown" : "Hidden", .Caption, toggle_color)
-						}
+						settings_switch(
+							clay.ID("settings-toggle", u32(i)),
+							section.visible,
+							config_can_show_section(i),
+						)
 					}
 				}
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(1)},
-					},
-					backgroundColor = COLOR_HOVER,
-				},
-				) {}
+			case .Diagnostics:
+				has_log := settings.log_url != ""
 				settings_option_row(
-					u32(settings_log_row_index()),
+					0,
 					"Export logs",
+					"Upload recent logs for bug reports, expires in 7 days",
 					settings.log_uploading ? "Uploading…" : "Upload",
 					"settings-export-logs-value",
+					m3_card_corners(true, !has_log),
 				)
-				if settings.log_url != "" {
+				if has_log {
 					card_hovered := pointer_hovered(clay.ID("settings-log-card"))
 					if clay.UI(clay.ID("settings-log-card"))(
 					{
 						layout = {
 							sizing = {width = clay.SizingGrow({})},
-							padding = padding(16, 16, 12, 12),
-							childGap = spacing(16),
+							padding = padding(20, 20, 18, 18),
+							childGap = spacing(18),
 							childAlignment = {y = .Center},
 						},
-						backgroundColor = card_hovered ? COLOR_HOVER : COLOR_CONTROL,
-						cornerRadius = clay.CornerRadiusAll(scaled(12)),
+						backgroundColor = card_hovered ? COLOR_HOVER : COLOR_SURFACE,
+						cornerRadius = m3_card_corners(false, true),
 					},
 					) {
-						if settings.log_qr != nil {
-							qr_size := scaled(112)
+						if settings.log_qr != nil && !mobile_portrait() {
+							qr_size := scaled(132)
 							if clay.UI()(
 							{
 								layout = {
 									sizing = {
-										width = clay.SizingFixed(qr_size + scaled(12)),
-										height = clay.SizingFixed(qr_size + scaled(12)),
+										width = clay.SizingFixed(qr_size + scaled(16)),
+										height = clay.SizingFixed(qr_size + scaled(16)),
 									},
 									childAlignment = {x = .Center, y = .Center},
 								},
-								backgroundColor = COLOR_TEXT,
-								cornerRadius = clay.CornerRadiusAll(scaled(8)),
+								backgroundColor = {255, 255, 255, 255},
+								cornerRadius = clay.CornerRadiusAll(scaled(14)),
 							},
 							) {
 								if clay.UI()(
@@ -533,20 +850,210 @@ settings_layout :: proc() {
 							layout = {
 								sizing = {width = clay.SizingGrow({})},
 								layoutDirection = .TopToBottom,
-								childGap = spacing(4),
+								childGap = spacing(6),
 							},
 						},
 						) {
-							label(settings.log_url, .Small, COLOR_TEXT)
+							label(settings.log_url, .Small, COLOR_TEXT, .Words)
 							label(
-								"Scan QR or select to copy link, expires in 7 days",
+								mobile_portrait() ? "Copied to clipboard, tap to copy again" : "Scan QR or select to copy link",
 								.Caption,
 								COLOR_MUTED,
+								.Words,
 							)
 						}
 					}
 				}
 			}
+		}
+	}
+}
+
+settings_layout :: proc() {
+	portrait := mobile_portrait()
+	if clay.UI(clay.ID("settings-menu"))(
+	{
+		layout = {
+			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+			layoutDirection = .TopToBottom,
+			childAlignment = {x = portrait ? .Left : .Center},
+			padding = padding(
+				portrait ? 16 : 36,
+				portrait ? 16 : 36,
+				portrait ? 16 : 32,
+				portrait ? 16 : 32,
+			),
+		},
+	},
+	) {
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {
+					width = portrait ? clay.SizingGrow({}) : clay.SizingGrow({max = scaled(1080)}),
+					height = clay.SizingGrow({}),
+				},
+				layoutDirection = .TopToBottom,
+				childGap = spacing(portrait ? 16 : 22),
+			},
+		},
+		) {
+			if portrait && settings.in_content {
+				if clay.UI(clay.ID("settings-back"))(
+				{
+					layout = {
+						sizing = {height = clay.SizingFixed(scaled(44))},
+						padding = padding(4, 12, 0, 0),
+						childGap = spacing(6),
+						childAlignment = {y = .Center},
+					},
+				},
+				) {
+					label("‹ Settings", .Small, COLOR_MUTED)
+				}
+				label(SETTINGS_CAT_LABELS[settings.category], .Heading)
+				settings_active_pane()
+				settings_picker_layout()
+				return
+			}
+
+			// Header row.
+			if clay.UI()(
+			{layout = {sizing = {width = clay.SizingGrow({})}, childAlignment = {y = .Center}}},
+			) {
+				label("Settings", .Heading)
+				if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+				label(SETTINGS_VERSION, .Caption, COLOR_MUTED)
+			}
+
+			// Portrait phone root: Material Design 3 segmented drill-down cards.
+			if portrait {
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(3),
+					},
+				},
+				) {
+					for cat, i in Settings_Category {
+						sub: string
+						switch cat {
+						case .Playback:
+							sub = fmt.bprintf(
+								settings.summary_buf[:],
+								"%s, %s",
+								NAV_ITEMS[config_effective_default_section()].label,
+								QUALITY_PREFS[app_config.default_quality].label,
+							)
+						case .Sections:
+							sub = fmt.bprintf(
+								settings.limit_buf[:],
+								"%d of %d feed tabs",
+								config_visible_feed_section_count(),
+								MOBILE_MAX_SECTIONS,
+							)
+						case .Diagnostics:
+							sub = "Export logs"
+						}
+						if clay.UI(clay.ID("settings-cat", u32(cat)))(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingGrow({}),
+									height = clay.SizingFixed(scaled(80)),
+								},
+								padding = padding(20, 20, 12, 12),
+								childGap = spacing(16),
+								childAlignment = {y = .Center},
+							},
+							backgroundColor = pointer_hovered(clay.ID("settings-cat", u32(cat))) ? COLOR_HOVER : COLOR_SURFACE,
+							cornerRadius = m3_card_corners(
+								i == 0,
+								i + 1 == len(Settings_Category),
+							),
+						},
+						) {
+							icon(SETTINGS_CAT_ICONS[cat], 24, nil)
+							if clay.UI()(
+							{
+								layout = {
+									sizing = {width = clay.SizingGrow({})},
+									layoutDirection = .TopToBottom,
+									childGap = spacing(3),
+								},
+							},
+							) {
+								label(SETTINGS_CAT_LABELS[cat], .Small)
+								label(sub, .Caption, COLOR_MUTED)
+							}
+							label("›", .Heading, COLOR_MUTED)
+						}
+					}
+				}
+				return
+			}
+
+			// Centered split pane (TV / Desktop / Tablet).
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+					childGap = spacing(28),
+				},
+			},
+			) {
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {
+							width = clay.SizingFixed(scaled(view.mobile ? 210 : 230)),
+							height = clay.SizingGrow({}),
+						},
+						layoutDirection = .TopToBottom,
+						childGap = spacing(6),
+					},
+				},
+				) {
+					cat_h := scaled(view.mobile ? 56 : 52)
+					for cat in Settings_Category {
+						cat_id := clay.ID("settings-cat", u32(cat))
+						active := settings.category == cat
+						focused :=
+							!touch_mode &&
+							settings.picker == .None &&
+							!settings.in_content &&
+							active
+						hovered := settings.picker == .None && pointer_hovered(cat_id)
+						bg :=
+							focused ? COLOR_TEXT : (active || hovered ? COLOR_SURFACE : COLOR_BACKGROUND)
+						fg := focused ? COLOR_BACKGROUND : (active ? COLOR_TEXT : COLOR_MUTED)
+						ic_tint := focused ? &TINT_DARK : (active ? nil : &TINT_MUTED)
+						if clay.UI(cat_id)(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingGrow({}),
+									height = clay.SizingFixed(cat_h),
+								},
+								padding = padding(18, 18, 0, 0),
+								childGap = spacing(12),
+								childAlignment = {y = .Center},
+							},
+							backgroundColor = bg,
+							cornerRadius = clay.CornerRadiusAll(cat_h / 2),
+						},
+						) {
+							icon(SETTINGS_CAT_ICONS[cat], 22, ic_tint)
+							label(SETTINGS_CAT_LABELS[cat], .Small, fg)
+						}
+					}
+
+				}
+				settings_active_pane()
+			}
+			settings_picker_layout()
 		}
 	}
 }

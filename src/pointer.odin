@@ -94,8 +94,13 @@ pointer_down :: proc(renderer: ^sdl.Renderer, x, y: f32) {
 			card_menu_pointer(false)
 			return
 		}
-		if settings.open {
-			if !clay.PointerOver(clay.ID("settings-menu")) {close_settings(); return}
+		if settings.open &&
+		   (settings.picker != .None || clay.PointerOver(clay.ID("settings-menu"))) {
+			if settings.picker != .None && !clay.PointerOver(clay.ID("settings-picker")) {
+				settings.picker = .None
+				dirty = true
+				return
+			}
 			pointer_press = point
 			settings_pointer(false)
 			return
@@ -219,7 +224,13 @@ controls_pointer :: proc(
 			card_press.active = false
 		}
 		if card_menu.open {card_menu_pointer(activate); return}
-		if settings.open {settings_pointer(activate); return}
+		if settings.open &&
+		   (settings.picker != .None ||
+				   clay.PointerOver(clay.ID("settings-menu")) ||
+				   press_over(clay.ID("settings-menu"))) {
+			settings_pointer(activate)
+			return
+		}
 		if auth.menu_open {
 			if pointer_hit(clay.ID("account")) || pointer_hit(clay.ID("account-close")) {
 				if activate {auth.menu_open = false; dirty = true}

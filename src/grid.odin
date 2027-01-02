@@ -226,49 +226,57 @@ grid_layout :: proc() {
 			},
 		},
 		) {
-			channel_layout()
-			if search_loading && len(catalog.videos) == 0 {centered_spinner()}
-			rows := len(row_heights)
-			scroll_top := rows > 0 ? u16(math.round(metrics.leading)) : 0
-			scroll_bottom := rows > 0 ? u16(math.round(metrics.trailing)) : 0
-			if clay.UI(clay.ID("library-scroll"))(
-			{
-				layout = {
-					sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
-					layoutDirection = .TopToBottom,
-					padding = {0, 0, scroll_top, scroll_bottom},
-					childGap = u16(metrics.gap),
-				},
-				clip = {vertical = true, childOffset = rounded_scroll_offset()},
-			},
-			) {
-				first, last := visible_rows()
-				if first > 0 {list_spacer(row_offsets[first] - metrics.leading - metrics.gap)}
-				for row in first ..< last {
-					if clay.UI()(
-					{
-						layout = {
-							sizing = {
-								width = clay.SizingGrow({}),
-								height = clay.SizingFixed(row_heights[row]),
-							},
-							childGap = u16(metrics.gap),
-						},
+			if settings.open {
+				settings_layout()
+			} else {
+				channel_layout()
+				if search_loading && len(catalog.videos) == 0 {centered_spinner()}
+				rows := len(row_heights)
+				scroll_top := rows > 0 ? u16(math.round(metrics.leading)) : 0
+				scroll_bottom := rows > 0 ? u16(math.round(metrics.trailing)) : 0
+				if clay.UI(clay.ID("library-scroll"))(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+						layoutDirection = .TopToBottom,
+						padding = {0, 0, scroll_top, scroll_bottom},
+						childGap = u16(metrics.gap),
 					},
-					) {
-						for column in 0 ..< view.grid_columns {
-							index := row * view.grid_columns + column
-							if index < len(catalog.videos) {
-								video_card(index, metrics)
-							} else if clay.UI()(
-							{layout = {sizing = {width = clay.SizingFixed(metrics.card_width)}}},
-							) {}
+					clip = {vertical = true, childOffset = rounded_scroll_offset()},
+				},
+				) {
+					first, last := visible_rows()
+					if first > 0 {list_spacer(row_offsets[first] - metrics.leading - metrics.gap)}
+					for row in first ..< last {
+						if clay.UI()(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingGrow({}),
+									height = clay.SizingFixed(row_heights[row]),
+								},
+								childGap = u16(metrics.gap),
+							},
+						},
+						) {
+							for column in 0 ..< view.grid_columns {
+								index := row * view.grid_columns + column
+								if index < len(catalog.videos) {
+									video_card(index, metrics)
+								} else if clay.UI()(
+								{
+									layout = {
+										sizing = {width = clay.SizingFixed(metrics.card_width)},
+									},
+								},
+								) {}
+							}
 						}
 					}
-				}
-				if last < rows {
-					// The trailing gap is already part of row_offsets[rows].
-					list_spacer(row_offsets[rows] - row_offsets[last])
+					if last < rows {
+						// The trailing gap is already part of row_offsets[rows].
+						list_spacer(row_offsets[rows] - row_offsets[last])
+					}
 				}
 			}
 		}
@@ -276,7 +284,6 @@ grid_layout :: proc() {
 		if channel_sort_open {channel_sort_menu_layout()}
 		if search.editing {search_layout()}
 		if auth.menu_open {account_menu_layout()}
-		if settings.open {settings_layout()}
 		if card_menu.open {card_menu_layout()}
 	}
 }

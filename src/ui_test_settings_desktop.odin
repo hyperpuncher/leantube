@@ -35,18 +35,30 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(menu.boundingBox.x + menu.boundingBox.width <= view.width)
 	assert(menu.boundingBox.y + menu.boundingBox.height <= view.height)
 
-	// Cycle default section and default quality via keyboard.
+	// Select default section and default quality via picker popup + keyboard arrows.
 	assert(settings.selected == 0)
-	key(sdl.K_RIGHT)
-	assert(app_config.default_section != .Subscriptions)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .Default_Section && render(renderer))
+	assert(clay.GetElementData(clay.ID("settings-picker")).found)
+	key(sdl.K_DOWN)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .None && app_config.default_section != .Subscriptions)
 	key(sdl.K_DOWN)
 	assert(settings.selected == 1)
-	key(sdl.K_RIGHT)
-	assert(app_config.default_quality == .P2160)
-
-	// Move Subscriptions up above Search and hide Search.
+	key(sdl.K_RETURN)
+	assert(settings.picker == .Default_Quality)
 	key(sdl.K_DOWN)
-	assert(settings.selected == 2)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .None && app_config.default_quality == .P2160)
+
+	// Navigate to Sections category using arrow keys (Left -> Down -> Right).
+	key(sdl.K_LEFT)
+	assert(!settings.in_content && settings.category == .Playback)
+	key(sdl.K_DOWN)
+	assert(settings.category == .Sections)
+	key(sdl.K_RIGHT)
+	assert(settings.in_content && render(renderer))
+	assert(settings.selected == 0)
 	key(sdl.K_RETURN)
 	assert(!config_section_visible(.Search))
 	key(sdl.K_DOWN)
@@ -55,7 +67,13 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(render(renderer))
 	assert(!clay.GetElementData(clay.ID("navigation-item", u32(Navigation.Search))).found)
 
-	// Export logs row and QR card render and clean up on close.
+	// Navigate to Diagnostics via arrow keys (Left at row 0 -> Down -> Right).
+	key(sdl.K_LEFT)
+	assert(!settings.in_content)
+	key(sdl.K_DOWN)
+	key(sdl.K_RIGHT)
+	assert(settings.category == .Diagnostics && settings.in_content)
+	assert(render(renderer))
 	assert(clay.GetElementData(clay.ID("settings-export-logs-value")).found)
 	fake_log := Network_Result {
 		kind      = .Log_Export,

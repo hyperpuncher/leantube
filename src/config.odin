@@ -296,28 +296,6 @@ config_effective_default_section :: proc() -> Navigation {
 	return .Home
 }
 
-config_cycle_default_section :: proc(delta: int) {
-	visible: [len(CONFIGURABLE_SECTIONS)]Navigation
-	count := 0
-	current := 0
-	effective := config_effective_default_section()
-	for section in app_config.sections {
-		if !section.visible {continue}
-		if section.id == effective {current = count}
-		visible[count] = section.id
-		count += 1
-	}
-	if count == 0 {return}
-	app_config.default_section = visible[(current + delta + count) % count]
-}
-
-config_cycle_default_quality :: proc(delta: int) {
-	count := len(Quality_Preference)
-	app_config.default_quality = Quality_Preference(
-		(int(app_config.default_quality) + delta + count) % count,
-	)
-}
-
 config_default_max_height :: proc() -> int {
 	return QUALITY_PREFS[app_config.default_quality].max_height
 }

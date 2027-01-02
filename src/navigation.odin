@@ -77,6 +77,7 @@ activate_navigation :: proc(
 	fallback_home: bool = false,
 ) {
 	rail_cursor = item
+	if item != .Settings && settings.open {close_settings()}
 	switch item {
 	case .Account:
 		if search.editing {finish_search_input(window)}
@@ -86,7 +87,7 @@ activate_navigation :: proc(
 		} else {start_login()}
 	case .Settings:
 		if search.editing {finish_search_input(window)}
-		open_settings()
+		if settings.open {close_settings()} else {open_settings()}
 	case .Search:
 		edit_search(window)
 	case .Subscriptions, .Channels, .Watch_Later, .History, .Home, .Playlists, .Liked:
@@ -232,7 +233,7 @@ mobile_bottom_bar :: proc() {
 		for section in app_config.sections {
 			if !section.visible || !is_feed_section(section.id) {continue}
 			item := section.id
-			active := rail_active == item
+			active := !settings.open && rail_active == item
 			btn_id := clay.ID("navigation-item", u32(item))
 			hover := pointer_hovered(btn_id)
 			if clay.UI(btn_id)(
@@ -301,7 +302,7 @@ navigation_layout :: proc() {
 	) {
 		for item in items {
 			focused := !touch_mode && rail_focus && rail_cursor == item
-			active := rail_active == item
+			active := settings.open ? item == .Settings : rail_active == item
 			hover := pointer_hovered(clay.ID("navigation-item", u32(item)))
 			if clay.UI(clay.ID("navigation-item", u32(item)))(
 			{

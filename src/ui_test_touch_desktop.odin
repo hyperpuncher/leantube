@@ -147,14 +147,13 @@ check_touch_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	send_finger(renderer, .FINGER_DOWN, hx, hy, 2)
 	send_finger(renderer, .FINGER_UP, sx, sy, 1)
 	assert(!settings.open, "second finger down must cancel single tap")
-	// Clean tap opens Settings; drag out does not dismiss; close button dismisses.
+	// Clean tap opens Settings page; drag out does not dismiss; tapping nav section returns to grid.
 	tap(renderer, sx, sy)
 	assert(settings.open && render(renderer))
 	menu_box := clay.GetElementData(clay.ID("settings-menu")).boundingBox
 	drag(renderer, menu_box.x + scaled(20), menu_box.y + scaled(20), scaled(4), scaled(4))
-	assert(settings.open, "dragging out of modal must not dismiss it")
-	close_x, close_y := box_center(clay.ID("settings-close"))
-	tap(renderer, close_x, close_y)
+	assert(settings.open, "dragging out of settings must not dismiss it")
+	tap(renderer, sx, sy)
 	assert(!settings.open && render(renderer))
 
 	// Cancel aborts cleanly; clean tap opens playback.

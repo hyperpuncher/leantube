@@ -34,6 +34,8 @@ Icon :: enum {
 	Maximize,
 	Minimize,
 	Copy,
+	Layout_List,
+	Bug,
 }
 ICON_DATA :: [Icon][]u8 {
 	.Play              = #load("../app/icons/play.svg"),
@@ -63,6 +65,8 @@ ICON_DATA :: [Icon][]u8 {
 	.Maximize          = #load("../app/icons/maximize.svg"),
 	.Minimize          = #load("../app/icons/minimize.svg"),
 	.Copy              = #load("../app/icons/copy.svg"),
+	.Layout_List       = #load("../app/icons/layout-list.svg"),
+	.Bug               = #load("../app/icons/bug.svg"),
 }
 
 

@@ -32,11 +32,7 @@ config_saves_reorders_hides_and_reloads_cleanly :: proc(t: ^testing.T) {
 	testing.expect(t, !config_section_visible(.Subscriptions))
 	testing.expect(t, config_effective_default_section() != .Subscriptions)
 
-	config_cycle_default_quality(1)
-	testing.expect_value(t, app_config.default_quality, .P2160)
-	testing.expect_value(t, config_default_max_height(), 2160)
-	config_cycle_default_quality(2)
-	testing.expect_value(t, app_config.default_quality, .P1080)
+	app_config.default_quality = .P1080
 	testing.expect_value(t, config_default_max_height(), 1080)
 
 	app_config.default_section = .Channels
