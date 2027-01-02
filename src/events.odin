@@ -44,6 +44,9 @@ next_event_timeout_ms :: proc(now: u64, idle_cap_ms: i32 = -1, hidden: bool = fa
 
 // Shared per-frame bookkeeping across desktop, webOS, and Android event loops.
 poll_app_tick :: proc(renderer: ^sdl.Renderer, now: u64) {
+	if quiet_seek_active && (browsing || (loaded && timeline.seek_target_ms < 0)) {
+		quiet_seek_active = false
+	}
 	apply_pending_quality(renderer)
 	poll_network(renderer)
 	poll_card_press(now)

@@ -937,6 +937,7 @@ PLAYER_CONTROLS_MS :: 3000
 controls_until: u64
 
 show_player_controls :: proc() {
+	quiet_seek_active = false
 	player_controls_dismissed = false
 	controls_until = sdl.GetTicks() + PLAYER_CONTROLS_MS
 }
@@ -953,7 +954,7 @@ hide_player_controls :: proc() {
 }
 
 player_controls_visible :: proc() -> bool {
-	if !loaded ||
+	if (!loaded && !quiet_seek_active) ||
 	   player_menu_open() ||
 	   (seek_pending.active && !seek_pending.quiet) ||
 	   seek_preview.active {

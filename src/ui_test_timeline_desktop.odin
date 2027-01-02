@@ -42,9 +42,13 @@ check_timeline_pixel :: proc(
 
 check_sponsor_timeline :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	original_duration, original_position := duration_ms, timeline.position_ms
+	original_paused, original_until := paused, controls_until
+	original_dismissed := player_controls_dismissed
 	defer {
 		delete(sponsor_segments); sponsor_segments = nil
 		duration_ms, timeline.position_ms = original_duration, original_position
+		paused, controls_until, player_controls_dismissed =
+			original_paused, original_until, original_dismissed
 	}
 	duration_ms, timeline.position_ms = 100000, 15000
 	append(
@@ -75,6 +79,22 @@ check_sponsor_timeline :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	snapshot(renderer, surface, "player-sponsor-unknown-duration")
 	check_timeline_pixel(surface, 0.125, COLOR_TRACK)
 	check_timeline_pixel(surface, 0.5, COLOR_TRACK)
+
+	// Automatic sponsor skip must show a toast without popping the player HUD even while rebuffering.
+	duration_ms = 100000
+	paused = false
+	hide_player_controls()
+	toast_until, notice = 0, ""
+	skip_sponsor_at(45000)
+	loaded = false
+	assert(quiet_seek_active && notice == "Skipped sponsor")
+	assert(!player_controls_visible(), "sponsor skip must not pop player HUD while rebuffering")
+	loaded = true
+	model.seek_done(&timeline)
+	poll_app_tick(renderer, sdl.GetTicks())
+	assert(!quiet_seek_active)
+	toast_until, notice = 0, ""
+	show_player_controls()
 }
 
 check_buffered_timeline :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {

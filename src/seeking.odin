@@ -20,6 +20,8 @@ seek_preview: struct {
 	target_ms: f64,
 	active:    bool,
 }
+// Suppress the player HUD while an automatic sponsor skip or quiet touch seek rebuffers.
+quiet_seek_active: bool
 
 queue_seek :: proc(offset_ms: f64, quiet := false) {
 	shown := timeline
@@ -29,7 +31,7 @@ queue_seek :: proc(offset_ms: f64, quiet := false) {
 
 apply_pending_seek :: proc(now: u64) {
 	if seek_pending.active && now - seek_pending.at >= SEEK_SETTLE_MS {
-		_ = seek_to(seek_pending.target_ms)
+		_ = seek_to(seek_pending.target_ms, seek_pending.quiet)
 	}
 }
 
@@ -38,10 +40,14 @@ shown_position :: proc() -> f64 {
 	return seek_pending.active ? seek_pending.target_ms : model.display_position(timeline)
 }
 
-seek_to :: proc(target: f64) -> bool {
+seek_to :: proc(target: f64, quiet := false) -> bool {
 	seek_pending = {}
 	seek_preview = {}
-	if !player_seek(target) {return false}
+	quiet_seek_active = quiet
+	if !player_seek(target) {
+		quiet_seek_active = false
+		return false
+	}
 	timeline.seek_target_ms = target
 	if timeline.buffer_end_ms > timeline.buffer_start_ms &&
 	   target >= timeline.buffer_start_ms &&
@@ -70,9 +76,10 @@ skip_sponsor_at :: proc(from: f64, minimum_ms: f64 = 0) {
 	// Do not replay content that was presented after its end.
 	target = max(target, minimum_ms)
 	target = max(target, sb.skip_target(sponsor_segments[:], target, duration_ms))
-	if seek_to(target) {
+	if seek_to(target, quiet = true) {
 		log.infof("sponsor skip %.3f -> %.3f seconds", from / 1000, target / 1000)
 		sb.mark_skipped(sponsor_segments[:], from, target)
+		show_notice("Skipped sponsor")
 	}
 }
 
