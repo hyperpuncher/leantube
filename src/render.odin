@@ -272,7 +272,7 @@ render :: proc(
 				clay.ID("card-action", u32(card_menu.selected)),
 			)
 		}
-		if settings.open && settings.focus_pending {
+		if settings.open && settings.in_content && settings.focus_pending {
 			settings.focus_pending = false
 			relayout |= reveal_scroll_item(
 				clay.ID("settings-scroll"),

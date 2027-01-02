@@ -194,7 +194,9 @@ apply_log_export_result :: proc(renderer: ^sdl.Renderer, result: ^Network_Result
 	show_notice(copied ? "Log link copied" : "Logs uploaded")
 	if settings.open {
 		settings.log_url = strings.clone(result.login_url)
-		settings.log_qr = make_qr_texture(renderer, settings.log_url)
+		if !mobile_portrait() {
+			settings.log_qr = make_qr_texture(renderer, settings.log_url)
+		}
 	}
 	dirty = true
 }
@@ -636,7 +638,10 @@ settings_picker_layout :: proc() {
 	if clay.UI(clay.ID("settings-picker"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(width)},
+			sizing = {
+				width = clay.SizingFixed(width),
+				height = clay.SizingFit({max = safe_height() - scaled(48)}),
+			},
 			layoutDirection = .TopToBottom,
 			padding = clay.PaddingAll(spacing(20)),
 			childGap = spacing(4),
@@ -654,39 +659,50 @@ settings_picker_layout :: proc() {
 		if clay.UI()({layout = {padding = padding(12, 12, 4, 12)}}) {
 			label(title, .Heading)
 		}
-		sec_buf: [len(Navigation)]Navigation
-		sec_items := visible_default_sections(&sec_buf)
-		cur_sec := config_effective_default_section()
-		count := settings.picker == .Default_Section ? len(sec_items) : len(QUALITY_PREFS)
-		for i in 0 ..< count {
-			opt_id := clay.ID("settings-picker-option", u32(i))
-			focused := !touch_mode && settings.picker_selected == i
-			hovered := !focused && pointer_hovered(opt_id)
-			opt_label: string
-			active: bool
-			if settings.picker == .Default_Section {
-				opt_label = NAV_ITEMS[sec_items[i]].label
-				active = sec_items[i] == cur_sec
-			} else {
-				opt_label = QUALITY_PREFS[Quality_Preference(i)].label
-				active = Quality_Preference(i) == app_config.default_quality
-			}
-			bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
-			fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
-			if clay.UI(opt_id)(
-			{
-				layout = {
-					sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(row_h)},
-					padding = padding(16, 16, 0, 0),
-					childGap = spacing(14),
-					childAlignment = {y = .Center},
-				},
-				backgroundColor = bg,
-				cornerRadius = clay.CornerRadiusAll(row_h / 2),
+		if clay.UI(clay.ID("settings-picker-scroll"))(
+		{
+			layout = {
+				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				layoutDirection = .TopToBottom,
+				childGap = spacing(4),
 			},
-			) {
-				settings_radio(active, focused, bg)
-				label(opt_label, .Small, fg)
+			clip = {vertical = true, childOffset = clay.GetScrollOffset()},
+		},
+		) {
+			sec_buf: [len(Navigation)]Navigation
+			sec_items := visible_default_sections(&sec_buf)
+			cur_sec := config_effective_default_section()
+			count := settings.picker == .Default_Section ? len(sec_items) : len(QUALITY_PREFS)
+			for i in 0 ..< count {
+				opt_id := clay.ID("settings-picker-option", u32(i))
+				focused := !touch_mode && settings.picker_selected == i
+				hovered := !focused && pointer_hovered(opt_id)
+				opt_label: string
+				active: bool
+				if settings.picker == .Default_Section {
+					opt_label = NAV_ITEMS[sec_items[i]].label
+					active = sec_items[i] == cur_sec
+				} else {
+					opt_label = QUALITY_PREFS[Quality_Preference(i)].label
+					active = Quality_Preference(i) == app_config.default_quality
+				}
+				bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
+				fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
+				if clay.UI(opt_id)(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(row_h)},
+						padding = padding(16, 16, 0, 0),
+						childGap = spacing(14),
+						childAlignment = {y = .Center},
+					},
+					backgroundColor = bg,
+					cornerRadius = clay.CornerRadiusAll(row_h / 2),
+				},
+				) {
+					settings_radio(active, focused, bg)
+					label(opt_label, .Small, fg)
+				}
 			}
 		}
 	}

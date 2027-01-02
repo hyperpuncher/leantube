@@ -189,7 +189,11 @@ touch_coords :: proc(
 touch_active_scroll_id :: proc() -> clay.ElementId {
 	if browsing {
 		if card_menu.open {return clay.ID("card-menu-scroll")}
-		if settings.open {return clay.ID("settings-scroll")}
+		if settings.open {
+			return(
+				settings.picker != .None ? clay.ID("settings-picker-scroll") : clay.ID("settings-scroll") \
+			)
+		}
 		if library_interactive() {return clay.ID("library-scroll")}
 	} else if player_menu_open() {
 		return clay.ID("player-menu-scroll")
