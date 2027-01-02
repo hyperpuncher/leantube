@@ -6,6 +6,7 @@ android/local.properties
 vendor/quickjs/linux/
 vendor/quickjs/linux-arm64/
 node_modules/
+worker/.cloudflare/
 .cache/
 .env
 .env.*
