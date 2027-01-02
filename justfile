@@ -35,7 +35,12 @@ check: host-quickjs
 # Run independent suites in parallel. No TV access.
 [group('dev')]
 [parallel]
-test: test-unit test-http test-ui test-native test-player test-reader-http
+test: test-unit test-http test-ui test-native test-player test-reader-http test-worker
+
+# Test the Cloudflare Worker log store.
+[group('dev')]
+test-worker:
+	bun test worker/src/index.test.ts
 
 # Test the app and its imported packages in one process.
 [group('dev')]

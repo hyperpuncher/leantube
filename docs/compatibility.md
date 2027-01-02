@@ -23,7 +23,7 @@ for the Android SDK/NDK. all build and package recipes run without device access
 | `just build arm64 release`                | Odroid `arm64` binary in `build/linux-arm64/release/`       |
 | `just build webos release`                | webOS IPK in `build/webos/release/`                         |
 | `just build android release`              | Android APK in `build/leantube-android-release.apk`         |
-| `just deb` / `just rpm`                   | Linux `.deb` and `.rpm` packages in `build/release/`        |
+| `just bundle` / `just rpm`                | Linux `.tar.zst` and `.rpm` packages in `build/release/`    |
 | `just install <target> [dev/release]`     | install an existing artifact (`webos`, `odroid`, `android`) |
 | `just release <patch/minor/major>`        | run checks/tests, bump `app/appinfo.json`, commit, and tag  |
 

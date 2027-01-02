@@ -1,3 +1,4 @@
+#+test
 #+build !linux:android
 #+test
 package http
