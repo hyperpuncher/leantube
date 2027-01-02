@@ -102,16 +102,18 @@ fill_rect :: proc(renderer: ^sdl.Renderer, rect: sdl.FRect, color: clay.Color) -
 // be stretched into visible stripes.
 // Renderer-owned assets grouped so secondary renderers swap one struct.
 Render_Assets :: struct {
-	text_engine:     ^ttf.TextEngine,
-	text_cache:      map[Text_Cache_Key]Text_Cache_Entry,
-	text_cache_tick: u64,
-	icons:           [Icon]^sdl.Texture,
-	icon_pixels:     c.int,
-	fade_textures:   [2]^sdl.Texture,
-	fade_heights:    [2]i32,
-	sub_texture:     ^sdl.Texture,
-	sub_w, sub_h:    c.int,
-	sub_key:         u64,
+	text_engine:          ^ttf.TextEngine,
+	text_cache:           map[Text_Cache_Key]Text_Cache_Entry,
+	text_cache_tick:      u64,
+	icons:                [Icon]^sdl.Texture,
+	icon_pixels:          c.int,
+	fade_textures:        [2]^sdl.Texture,
+	fade_heights:         [2]i32,
+	surface_fade_tex:     [2]^sdl.Texture,
+	surface_fade_heights: [2]i32,
+	sub_texture:          ^sdl.Texture,
+	sub_w, sub_h:         c.int,
+	sub_key:              u64,
 }
 render_assets: Render_Assets
 
@@ -129,27 +131,36 @@ bayer_value :: proc(x, y: int) -> u8 {
 }
 
 // Rebuild only when the layout size changes.
-open_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
+open_fade_texture :: proc(
+	renderer: ^sdl.Renderer,
+	tex: ^^sdl.Texture,
+	cached_rows: ^i32,
+	flip: bool,
+	height: f32,
+	color: [3]u8,
+	alpha_mod: u8,
+) -> bool {
 	rows := max(2, i32(math.round(height)))
-	if render_assets.fade_textures[slot] != nil &&
-	   render_assets.fade_heights[slot] == rows {return true}
-	if render_assets.fade_textures[slot] != nil {
-		sdl.DestroyTexture(render_assets.fade_textures[slot])
-		render_assets.fade_textures[slot] = nil
+	if tex^ != nil && cached_rows^ == rows {return true}
+	if tex^ != nil {
+		sdl.DestroyTexture(tex^)
+		tex^ = nil
 	}
 	// Tile the eight-pixel dither period, never stretch it horizontally.
 	columns :: 8
 	pixels := make([]u8, columns * int(rows) * 4)
 	defer delete(pixels)
 	for y in 0 ..< int(rows) {
-		// Bake the header flip so SDL can tile both fades directly.
-		source_y := slot == 1 ? int(rows) - 1 - y : y
+		source_y := flip ? int(rows) - 1 - y : y
 		// Smoothstep with less than one alpha level of ordered dither.
 		t := f32(source_y) / f32(rows - 1)
 		alpha := t * t * (3 - 2 * t) * 255
 		for x in 0 ..< columns {
 			threshold := (f32(bayer_value(x, source_y)) + 0.5) / 64
 			base := (y * columns + x) * 4
+			pixels[base + 0] = color[0]
+			pixels[base + 1] = color[1]
+			pixels[base + 2] = color[2]
 			pixels[base + 3] = u8(clamp(alpha + threshold, 0, 255))
 		}
 	}
@@ -157,13 +168,75 @@ open_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
 	if texture == nil {return false}
 	if !sdl.UpdateTexture(texture, nil, raw_data(pixels), columns * 4) ||
 	   !sdl.SetTextureBlendMode(texture, sdl.BLENDMODE_BLEND) ||
-	   !sdl.SetTextureAlphaMod(texture, PLAYER_FADE_ALPHA) ||
+	   (alpha_mod < 255 && !sdl.SetTextureAlphaMod(texture, alpha_mod)) ||
 	   !sdl.SetTextureScaleMode(texture, .NEAREST) {
 		sdl.DestroyTexture(texture)
 		return false
 	}
-	render_assets.fade_textures[slot], render_assets.fade_heights[slot] = texture, rows
+	tex^, cached_rows^ = texture, rows
 	return true
+}
+
+open_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
+	return open_fade_texture(
+		renderer,
+		&render_assets.fade_textures[slot],
+		&render_assets.fade_heights[slot],
+		slot == 1,
+		height,
+		{0, 0, 0},
+		PLAYER_FADE_ALPHA,
+	)
+}
+
+open_surface_fade :: proc(renderer: ^sdl.Renderer, slot: int, height: f32) -> bool {
+	return open_fade_texture(
+		renderer,
+		&render_assets.surface_fade_tex[slot],
+		&render_assets.surface_fade_heights[slot],
+		slot == 1,
+		height,
+		{u8(COLOR_SURFACE.r), u8(COLOR_SURFACE.g), u8(COLOR_SURFACE.b)},
+		255,
+	)
+}
+
+draw_scroll_overlay :: proc(renderer: ^sdl.Renderer, id: clay.ElementId, fade: f32) -> bool {
+	scroll := clay.GetScrollContainerData(id)
+	elem := clay.GetElementData(id)
+	if !scroll.found || !elem.found {return true}
+	overflow := scroll.contentDimensions.height - scroll.scrollContainerDimensions.height
+	if overflow <= 1 {return true}
+	box := elem.boundingBox
+	pos := scroll.scrollPosition^[1]
+	if pos < -1 && fade >= 2 {
+		if !open_surface_fade(renderer, 1, fade) {return false}
+		rect := sdl.FRect{box.x, box.y, box.width, fade}
+		if !sdl.RenderTextureTiled(renderer, render_assets.surface_fade_tex[1], nil, 1, &rect) {
+			return false
+		}
+	}
+	if pos > -overflow + 1 && fade >= 2 {
+		if !open_surface_fade(renderer, 0, fade) {return false}
+		rect := sdl.FRect{box.x, box.y + box.height - fade, box.width, fade}
+		if !sdl.RenderTextureTiled(renderer, render_assets.surface_fade_tex[0], nil, 1, &rect) {
+			return false
+		}
+	}
+	thumb_w := max(f32(2), scaled(3))
+	track_h := box.height - fade * 2
+	if track_h <= thumb_w {return true}
+	ratio := scroll.scrollContainerDimensions.height / scroll.contentDimensions.height
+	thumb_h := clamp(track_h * ratio, scaled(24), track_h)
+	frac := clamp(-pos / overflow, 0, 1)
+	thumb_y := box.y + fade + (track_h - thumb_h) * frac
+	thumb_x := box.x + box.width + scaled(6)
+	return rounded_shape(
+		renderer,
+		{thumb_x, thumb_y, thumb_w, thumb_h},
+		clay.CornerRadiusAll(thumb_w / 2),
+		{255, 255, 255, 92},
+	)
 }
 
 close_fade :: proc() {
@@ -171,6 +244,10 @@ close_fade :: proc() {
 		if texture != nil {sdl.DestroyTexture(texture); texture = nil}
 	}
 	render_assets.fade_heights = {}
+	for &texture in render_assets.surface_fade_tex {
+		if texture != nil {sdl.DestroyTexture(texture); texture = nil}
+	}
+	render_assets.surface_fade_heights = {}
 }
 
 // Fade from clear to 85% black. Extend beyond the controls without moving
@@ -274,14 +351,22 @@ render :: proc(
 		if settings.open && settings.focus_pending {
 			settings.focus_pending = false
 			if settings.picker != .None {
+				center := settings.picker_center_pending
+				settings.picker_center_pending = false
 				relayout |= reveal_scroll_item(
 					clay.ID("settings-picker-scroll"),
 					clay.ID("settings-picker-option", u32(settings.picker_selected)),
+					center,
+					f32(spacing(PICKER_FADE)),
+					f32(spacing(PICKER_FADE)),
 				)
 			} else if settings.in_content {
 				relayout |= reveal_scroll_item(
 					clay.ID("settings-scroll"),
 					settings_focus_row_id(settings.selected),
+					false,
+					0,
+					f32(spacing(mobile_portrait() ? 16 : 32)),
 				)
 			}
 		}
@@ -294,9 +379,14 @@ render :: proc(
 	}
 	if !browsing && controls_visible && player_menu_open() && player_menu_focus_pending {
 		player_menu_focus_pending = false
+		center := player_menu_center_pending
+		player_menu_center_pending = false
 		if reveal_scroll_item(
 			clay.ID("player-menu-scroll"),
 			clay.ID("player-menu-option", u32(player_menu_selected)),
+			center,
+			f32(spacing(PLAYER_MENU_FADE)),
+			f32(spacing(PLAYER_MENU_FADE)),
 		) {
 			clay.BeginLayout()
 			player_layout(elapsed, total, speed, quality)
@@ -490,6 +580,20 @@ render_commands :: proc(
 			clip_depth -= 1
 			if !sdl.SetRenderClipRect(renderer, &clips[clip_depth - 1]) {return false}
 		}
+	}
+	if !browsing && player_controls_visible() && player_menu_open() {
+		if !draw_scroll_overlay(
+			renderer,
+			clay.ID("player-menu-scroll"),
+			f32(spacing(PLAYER_MENU_FADE)),
+		) {return false}
+	}
+	if browsing && settings.open && settings.picker != .None {
+		if !draw_scroll_overlay(
+			renderer,
+			clay.ID("settings-picker-scroll"),
+			f32(spacing(PICKER_FADE)),
+		) {return false}
 	}
 	if !render_autoscroll_indicator(renderer) {return false}
 	return sdl.RenderPresent(renderer)

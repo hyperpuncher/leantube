@@ -31,8 +31,12 @@ QUALITY_PREFS := [Quality_Preference]struct {
 }
 
 // webOS Starfish hardware audio supports 0.5x-2x; Linux mpv and Android Media3 support 0.25x-4x.
-SPEED_MIN_PCT :: 50 when ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default else 25
-SPEED_MAX_PCT :: 200 when ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default else 400
+IS_WEBOS :: ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default
+SPEED_MIN_PCT :: 50 when IS_WEBOS else 25
+SPEED_MAX_PCT :: 200 when IS_WEBOS else 400
+
+MIN_SPEED_OPTIONS := [?]int{50, 75, 100} when IS_WEBOS else [?]int{25, 50, 75, 100}
+MAX_SPEED_OPTIONS := [?]int{125, 150, 175, 200} when IS_WEBOS else [?]int{150, 200, 250, 300, 400}
 
 Speed_Step :: enum {
 	S05,
@@ -72,14 +76,21 @@ App_Config :: struct {
 	default_quality: Quality_Preference,
 	default_speed:   f64,
 	speed_step:      Speed_Step,
+	min_speed:       f64,
+	max_speed:       f64,
 	sections:        [len(CONFIGURABLE_SECTIONS)]Section_Config,
 }
+
+DEFAULT_MIN_SPEED :: 0.5
+DEFAULT_MAX_SPEED :: 2.0 when IS_WEBOS else 3.0
 
 DEFAULT_CONFIG :: App_Config {
 	default_section = .Subscriptions,
 	default_quality = .Best,
 	default_speed   = 1,
 	speed_step      = .S25,
+	min_speed       = DEFAULT_MIN_SPEED,
+	max_speed       = DEFAULT_MAX_SPEED,
 	sections        = {
 		{.Search, true},
 		{.Subscriptions, true},
@@ -113,22 +124,42 @@ speed_step_from_key :: proc(key: string) -> (Speed_Step, bool) {
 	return .S25, false
 }
 
+@(private = "file")
+clamp_speed_pct :: proc(v: f64, lo, hi, fallback: int) -> int {
+	if math.is_nan(v) || math.is_inf(v) || v <= 0 {return fallback}
+	return clamp(int(math.round(v * 100)), lo, hi)
+}
+
+config_min_speed_pct :: proc() -> int {
+	return clamp_speed_pct(app_config.min_speed, SPEED_MIN_PCT, 100, int(DEFAULT_MIN_SPEED * 100))
+}
+
+config_max_speed_pct :: proc() -> int {
+	return clamp_speed_pct(app_config.max_speed, 100, SPEED_MAX_PCT, int(DEFAULT_MAX_SPEED * 100))
+}
+
 config_default_speed :: proc() -> f64 {
-	v := app_config.default_speed
-	if math.is_nan(v) || math.is_inf(v) || v <= 0 {return 1}
-	pct := clamp(int(math.round(v * 100)), SPEED_MIN_PCT, SPEED_MAX_PCT)
+	pct := clamp_speed_pct(
+		app_config.default_speed,
+		config_min_speed_pct(),
+		config_max_speed_pct(),
+		100,
+	)
 	return f64(pct) / 100
 }
 
-// Return the aligned speed grid (in hundredths) for step within platform min/max bounds.
+// Return the aligned speed grid (in hundredths) for step within configured min/max bounds.
 speed_bounds :: proc(
 	step: Speed_Step = app_config.speed_step,
 ) -> (
 	first_pct, step_pct, count: int,
 ) {
 	step_pct = SPEED_STEPS[step].pct
-	first_pct = ((SPEED_MIN_PCT + step_pct - 1) / step_pct) * step_pct
-	last_pct := (SPEED_MAX_PCT / step_pct) * step_pct
+	min_pct := config_min_speed_pct()
+	max_pct := config_max_speed_pct()
+	first_pct = ((min_pct + step_pct - 1) / step_pct) * step_pct
+	last_pct := (max_pct / step_pct) * step_pct
+	if last_pct < first_pct {last_pct = first_pct}
 	count = (last_pct - first_pct) / step_pct + 1
 	return
 }
@@ -175,6 +206,8 @@ Config_JSON :: struct {
 	default_quality: string `json:"default_quality"`,
 	default_speed:   f64 `json:"default_speed,omitempty"`,
 	speed_step:      string `json:"speed_step,omitempty"`,
+	min_speed:       f64 `json:"min_speed,omitempty"`,
+	max_speed:       f64 `json:"max_speed,omitempty"`,
 	sections:        []Config_Section_JSON `json:"sections"`,
 }
 
@@ -194,6 +227,8 @@ save_config :: proc() -> bool {
 		default_quality = QUALITY_PREFS[app_config.default_quality].key,
 		default_speed   = config_default_speed(),
 		speed_step      = SPEED_STEPS[app_config.speed_step].key,
+		min_speed       = f64(config_min_speed_pct()) / 100,
+		max_speed       = f64(config_max_speed_pct()) / 100,
 		sections        = sections[:],
 	}
 	data, error := json.marshal(payload, {pretty = true, use_spaces = false})
@@ -241,15 +276,25 @@ load_config :: proc() -> bool {
 	if q, ok := quality_from_key(stored.default_quality); ok {
 		app_config.default_quality = q
 	}
-	if stored.default_speed > 0 &&
-	   !math.is_nan(stored.default_speed) &&
-	   !math.is_inf(stored.default_speed) {
-		pct := clamp(int(math.round(stored.default_speed * 100)), SPEED_MIN_PCT, SPEED_MAX_PCT)
-		app_config.default_speed = f64(pct) / 100
-	}
 	if step, ok := speed_step_from_key(stored.speed_step); ok {
 		app_config.speed_step = step
 	}
+	app_config.min_speed =
+		f64(clamp_speed_pct(stored.min_speed, SPEED_MIN_PCT, 100, int(DEFAULT_MIN_SPEED * 100))) /
+		100
+	app_config.max_speed =
+		f64(clamp_speed_pct(stored.max_speed, 100, SPEED_MAX_PCT, int(DEFAULT_MAX_SPEED * 100))) /
+		100
+	app_config.default_speed =
+		f64(
+			clamp_speed_pct(
+				stored.default_speed,
+				config_min_speed_pct(),
+				config_max_speed_pct(),
+				100,
+			),
+		) /
+		100
 	if len(stored.sections) > 0 {
 		seen: [Navigation]bool
 		count := 0

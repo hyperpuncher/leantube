@@ -34,6 +34,20 @@
 			"enum": ["0.05", "0.1", "0.25", "0.5"],
 			"default": "0.25"
 		},
+		"min_speed": {
+			"description": "Lowest playback speed shown in the player menu.",
+			"type": "number",
+			"minimum": 0.25,
+			"maximum": 1,
+			"default": 0.5
+		},
+		"max_speed": {
+			"description": "Highest playback speed shown in the player menu.",
+			"type": "number",
+			"minimum": 1,
+			"maximum": 4,
+			"default": 3
+		},
 		"sections": {
 			"description": "Order and visibility of sections shown in the navigation rail.",
 			"type": "array",

@@ -18,6 +18,8 @@ Settings_Picker :: enum {
 	Default_Quality,
 	Default_Speed,
 	Speed_Step,
+	Min_Speed,
+	Max_Speed,
 }
 
 Section_Focus :: enum {
@@ -27,20 +29,21 @@ Section_Focus :: enum {
 }
 
 Settings_State :: struct {
-	open:               bool,
-	category:           Settings_Category,
-	in_content:         bool,
-	selected:           int,
-	section_col:        Section_Focus,
-	section_anim_until: u64,
-	picker:             Settings_Picker,
-	picker_selected:    int,
-	focus_pending:      bool,
-	limit_buf:          [32]u8,
-	summary_buf:        [64]u8,
-	log_uploading:      bool,
-	log_url:            string,
-	log_qr:             ^sdl.Texture,
+	open:                  bool,
+	category:              Settings_Category,
+	in_content:            bool,
+	selected:              int,
+	section_col:           Section_Focus,
+	section_anim_until:    u64,
+	picker:                Settings_Picker,
+	picker_selected:       int,
+	picker_center_pending: bool,
+	focus_pending:         bool,
+	limit_buf:             [32]u8,
+	summary_buf:           [64]u8,
+	log_uploading:         bool,
+	log_url:               string,
+	log_qr:                ^sdl.Texture,
 }
 
 settings: Settings_State
@@ -61,6 +64,7 @@ SETTINGS_CAT_ICONS := [Settings_Category]Icon {
 
 @(private = "file")
 SETTINGS_VERSION :: "v" + APP_VERSION
+PICKER_FADE :: 20
 
 @(private = "file")
 toggle_section_with_notice :: proc(index: int) {
@@ -76,11 +80,13 @@ toggle_section_with_notice :: proc(index: int) {
 }
 
 @(private = "file")
-PLAYBACK_PICKERS := [4]Settings_Picker {
+PLAYBACK_PICKERS := [6]Settings_Picker {
 	.Default_Section,
 	.Default_Quality,
 	.Default_Speed,
 	.Speed_Step,
+	.Min_Speed,
+	.Max_Speed,
 }
 
 settings_animating :: proc() -> bool {
@@ -160,8 +166,19 @@ open_settings_picker :: proc(kind: Settings_Picker) {
 		settings.picker_selected = speed_option_index(config_default_speed())
 	case .Speed_Step:
 		settings.picker_selected = int(app_config.speed_step)
+	case .Min_Speed:
+		cur := config_min_speed_pct()
+		for pct, i in MIN_SPEED_OPTIONS {
+			if pct == cur {settings.picker_selected = i; break}
+		}
+	case .Max_Speed:
+		cur := config_max_speed_pct()
+		for pct, i in MAX_SPEED_OPTIONS {
+			if pct == cur {settings.picker_selected = i; break}
+		}
 	}
 	settings.focus_pending = true
+	settings.picker_center_pending = true
 	dirty = true
 }
 
@@ -193,6 +210,18 @@ apply_settings_picker :: proc(index: int) {
 			app_config.speed_step = Speed_Step(index)
 			_ = save_config()
 		}
+	case .Min_Speed:
+		if index >= 0 && index < len(MIN_SPEED_OPTIONS) {
+			app_config.min_speed = f64(MIN_SPEED_OPTIONS[index]) / 100
+			app_config.default_speed = config_default_speed()
+			_ = save_config()
+		}
+	case .Max_Speed:
+		if index >= 0 && index < len(MAX_SPEED_OPTIONS) {
+			app_config.max_speed = f64(MAX_SPEED_OPTIONS[index]) / 100
+			app_config.default_speed = config_default_speed()
+			_ = save_config()
+		}
 	}
 	settings.picker = .None
 	dirty = true
@@ -213,6 +242,10 @@ picker_option_count :: proc() -> int {
 		return count
 	case .Speed_Step:
 		return len(SPEED_STEPS)
+	case .Min_Speed:
+		return len(MIN_SPEED_OPTIONS)
+	case .Max_Speed:
+		return len(MAX_SPEED_OPTIONS)
 	}
 	return 0
 }
@@ -686,6 +719,10 @@ settings_picker_layout :: proc() {
 		title = "Default speed"
 	case .Speed_Step:
 		title = "Speed step"
+	case .Min_Speed:
+		title = "Min speed"
+	case .Max_Speed:
+		title = "Max speed"
 	}
 	if clay.UI(clay.ID("settings-picker"))(
 	{
@@ -695,8 +732,7 @@ settings_picker_layout :: proc() {
 				height = clay.SizingFit({max = safe_height() - scaled(48)}),
 			},
 			layoutDirection = .TopToBottom,
-			padding = clay.PaddingAll(spacing(20)),
-			childGap = spacing(4),
+			padding = {spacing(PICKER_FADE), spacing(PICKER_FADE), spacing(PICKER_FADE), 0},
 		},
 		userData = &POPUP_SHADOW,
 		backgroundColor = COLOR_SURFACE,
@@ -708,14 +744,23 @@ settings_picker_layout :: proc() {
 		},
 	},
 	) {
-		if clay.UI()({layout = {padding = padding(12, 12, 4, 12)}}) {
+		if clay.UI()({layout = {padding = padding(12, 12, 4, 0)}}) {
 			label(title, .Heading)
 		}
+		picker_gap := f32(spacing(4))
+		picker_fade := spacing(PICKER_FADE)
+		picker_peek_h := row_h * 6 + picker_gap * 5 + f32(picker_fade) * 2
 		if clay.UI(clay.ID("settings-picker-scroll"))(
 		{
 			layout = {
-				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+				sizing = {
+					width = clay.SizingGrow({}),
+					height = clay.SizingFit(
+						{max = min(picker_peek_h, safe_height() - scaled(120))},
+					),
+				},
 				layoutDirection = .TopToBottom,
+				padding = {0, 0, picker_fade, picker_fade},
 				childGap = spacing(4),
 			},
 			clip = {vertical = true, childOffset = clay.GetScrollOffset()},
@@ -746,6 +791,14 @@ settings_picker_layout :: proc() {
 				case .Speed_Step:
 					opt_label = SPEED_STEPS[Speed_Step(i)].label
 					active = Speed_Step(i) == app_config.speed_step
+				case .Min_Speed:
+					pct := MIN_SPEED_OPTIONS[i]
+					opt_label = format_speed(f64(pct) / 100)
+					active = pct == config_min_speed_pct()
+				case .Max_Speed:
+					pct := MAX_SPEED_OPTIONS[i]
+					opt_label = format_speed(f64(pct) / 100)
+					active = pct == config_max_speed_pct()
 				}
 				bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
 				fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
@@ -779,6 +832,7 @@ settings_active_pane :: proc() {
 		layout = {
 			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 			layoutDirection = .TopToBottom,
+			padding = {0, 0, 0, spacing(mobile_portrait() ? 16 : 32)},
 			childGap = spacing(10),
 		},
 		clip = {vertical = true, childOffset = clay.GetScrollOffset()},
@@ -842,6 +896,20 @@ settings_active_pane :: proc() {
 					"Speed step",
 					"Increment for speed menu and keys",
 					SPEED_STEPS[app_config.speed_step].label,
+					m3_card_corners(false, false),
+				)
+				settings_option_row(
+					4,
+					"Min speed",
+					"Lowest speed in the player menu",
+					format_speed(f64(config_min_speed_pct()) / 100),
+					m3_card_corners(false, false),
+				)
+				settings_option_row(
+					5,
+					"Max speed",
+					"Highest speed in the player menu",
+					format_speed(f64(config_max_speed_pct()) / 100),
 					m3_card_corners(false, true),
 				)
 			case .Sections:
@@ -982,12 +1050,7 @@ settings_layout :: proc() {
 			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
 			layoutDirection = .TopToBottom,
 			childAlignment = {x = portrait ? .Left : .Center},
-			padding = padding(
-				portrait ? 16 : 36,
-				portrait ? 16 : 36,
-				portrait ? 16 : 32,
-				portrait ? 16 : 32,
-			),
+			padding = padding(portrait ? 16 : 36, portrait ? 16 : 36, portrait ? 16 : 32, 0),
 		},
 	},
 	) {

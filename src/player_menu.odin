@@ -3,7 +3,6 @@ package main
 import clay "../vendor/clay"
 import "./model"
 import yt "./youtube"
-import "core:fmt"
 import "core:strings"
 import sdl "vendor:sdl3"
 
@@ -45,6 +44,7 @@ player_stream_duration_ms: f64
 player_menu: Player_Menu
 player_menu_selected: int
 player_menu_focus_pending: bool
+player_menu_center_pending: bool
 
 // Used by the desktop libmpv playback loop to reload at the same timestamp.
 pending_stream_switch: bool
@@ -52,7 +52,7 @@ pending_stream_switch: bool
 requested_quality_index := -1
 requested_audio_index := -1
 
-player_menu_count_buf: [24]u8
+PLAYER_MENU_FADE :: 16
 
 player_menu_open :: proc() -> bool {return player_menu != .None}
 
@@ -73,6 +73,7 @@ clear_player_qualities :: proc() {
 	player_menu = .None
 	player_menu_selected = 0
 	player_menu_focus_pending = false
+	player_menu_center_pending = false
 	pending_stream_switch = false
 	requested_quality_index = -1
 	requested_audio_index = -1
@@ -189,6 +190,7 @@ open_player_menu :: proc(menu: Player_Menu) {
 	count := player_menu_count(menu)
 	player_menu_selected = clamp(player_menu_active_index(menu), 0, max(0, count - 1))
 	player_menu_focus_pending = true
+	player_menu_center_pending = true
 	show_player_controls()
 	dirty = true
 }
@@ -373,7 +375,11 @@ player_menu_layout :: proc() {
 	count := player_menu_count()
 	if player_menu == .None || count == 0 {return}
 	panel_w: f32 = (player_menu == .Audio || player_menu == .Subtitles) ? 380 : 280
-	max_list_h := max(scaled(72), view.height - scaled(240))
+	row_h := scaled(view.mobile ? 68 : 52)
+	row_gap := f32(spacing(4))
+	fade := spacing(PLAYER_MENU_FADE)
+	peek_h := row_h * 6 + row_gap * 5 + f32(fade) * 2
+	max_list_h := min(peek_h, max(scaled(72), view.height - scaled(224)))
 	active_idx := player_menu_active_index()
 	portrait := mobile_portrait()
 	max_w := safe_width() - scaled(portrait ? 48 : 96)
@@ -409,8 +415,7 @@ player_menu_layout :: proc() {
 					height = clay.SizingFit({max = max_panel_h - 2}),
 				},
 				layoutDirection = .TopToBottom,
-				padding = clay.PaddingAll(spacing(16)),
-				childGap = spacing(8),
+				padding = {fade, fade, fade, 0},
 			},
 			backgroundColor = COLOR_SURFACE,
 			cornerRadius = clay.CornerRadiusAll(max(0, radius - 1)),
@@ -420,23 +425,12 @@ player_menu_layout :: proc() {
 			{
 				layout = {
 					sizing = {width = clay.SizingGrow({})},
-					padding = padding(12, 12, 4, 4),
+					padding = padding(12, 12, 4, 0),
 					childAlignment = {y = .Center},
 				},
 			},
 			) {
-				if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
-					label(PLAYER_MENU_TITLES[player_menu], .Caption, COLOR_MUTED)
-				}
-				if !touch_mode {
-					counter := fmt.bprintf(
-						player_menu_count_buf[:],
-						"%d / %d",
-						player_menu_selected + 1,
-						count,
-					)
-					label(counter, .Caption, COLOR_MUTED)
-				}
+				label(PLAYER_MENU_TITLES[player_menu], .Caption, COLOR_MUTED)
 			}
 			if clay.UI(clay.ID("player-menu-scroll"))(
 			{
@@ -446,6 +440,7 @@ player_menu_layout :: proc() {
 						height = clay.SizingFit({max = max_list_h}),
 					},
 					layoutDirection = .TopToBottom,
+					padding = {0, 0, fade, fade},
 					childGap = spacing(4),
 				},
 				clip = {vertical = true, childOffset = clay.GetScrollOffset()},
@@ -462,7 +457,7 @@ player_menu_layout :: proc() {
 						layout = {
 							sizing = {
 								width = clay.SizingGrow({}),
-								height = clay.SizingFixed(scaled(view.mobile ? 68 : 52)),
+								height = clay.SizingFixed(row_h),
 							},
 							padding = padding(16, 16, 0, 0),
 							childGap = spacing(10),

@@ -194,18 +194,34 @@ consume_library_focus :: proc() -> bool {
 	return reveal_selected_video(animate)
 }
 
-reveal_scroll_item :: proc(scroll_id, item_id: clay.ElementId) -> bool {
+reveal_scroll_item :: proc(
+	scroll_id, item_id: clay.ElementId,
+	center := false,
+	pad_top: f32 = 0,
+	pad_bot: f32 = 0,
+) -> bool {
 	scroll := clay.GetScrollContainerData(scroll_id)
 	viewport := clay.GetElementData(scroll_id)
 	item := clay.GetElementData(item_id)
 	if !scroll.found || !viewport.found || !item.found {return false}
-	offset: f32
-	if item.boundingBox.y < viewport.boundingBox.y {
-		offset = viewport.boundingBox.y - item.boundingBox.y
-	} else if bottom := item.boundingBox.y + item.boundingBox.height;
-	   bottom > viewport.boundingBox.y + viewport.boundingBox.height {
-		offset = viewport.boundingBox.y + viewport.boundingBox.height - bottom
+	max_scroll := max(0, scroll.contentDimensions.height - scroll.scrollContainerDimensions.height)
+	if center {
+		item_center := item.boundingBox.y + item.boundingBox.height / 2
+		view_center := viewport.boundingBox.y + viewport.boundingBox.height / 2
+		next := clamp(scroll.scrollPosition^[1] + (view_center - item_center), -max_scroll, 0)
+		if next == scroll.scrollPosition^[1] {return false}
+		scroll.scrollPosition^[1] = next
+		return true
 	}
-	scroll.scrollPosition^[1] += offset
-	return offset != 0
+	offset: f32
+	if top_limit := viewport.boundingBox.y + pad_top; item.boundingBox.y < top_limit {
+		offset = top_limit - item.boundingBox.y
+	} else if bottom := item.boundingBox.y + item.boundingBox.height;
+	   bottom > viewport.boundingBox.y + viewport.boundingBox.height - pad_bot {
+		offset = viewport.boundingBox.y + viewport.boundingBox.height - pad_bot - bottom
+	}
+	next := clamp(scroll.scrollPosition^[1] + offset, -max_scroll, 0)
+	if next == scroll.scrollPosition^[1] {return false}
+	scroll.scrollPosition^[1] = next
+	return true
 }

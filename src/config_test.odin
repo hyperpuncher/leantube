@@ -37,15 +37,17 @@ config_saves_reorders_hides_and_reloads_cleanly :: proc(t: ^testing.T) {
 
 	app_config.default_speed = 1.35
 	app_config.speed_step = .S05
+	app_config.min_speed = 0.5
+	app_config.max_speed = 2.5
 	testing.expect_value(t, config_default_speed(), 1.35)
 	first05, step05, count05 := speed_bounds(.S05)
-	testing.expect_value(t, first05, 25)
+	testing.expect_value(t, first05, 50)
 	testing.expect_value(t, step05, 5)
-	testing.expect_value(t, count05, 76)
+	testing.expect_value(t, count05, 41)
 	first10, step10, count10 := speed_bounds(.S10)
-	testing.expect_value(t, first10, 30)
+	testing.expect_value(t, first10, 50)
 	testing.expect_value(t, step10, 10)
-	testing.expect_value(t, count10, 38)
+	testing.expect_value(t, count10, 21)
 	testing.expect_value(t, speed_option_value(speed_option_index(1, .S10), .S10), 1)
 	testing.expect_value(t, format_speed(1), "1×")
 	testing.expect_value(t, format_speed(1.1), "1.1×")
@@ -64,6 +66,8 @@ config_saves_reorders_hides_and_reloads_cleanly :: proc(t: ^testing.T) {
 	testing.expect_value(t, app_config.default_quality, .P1080)
 	testing.expect_value(t, app_config.default_speed, 1.35)
 	testing.expect_value(t, app_config.speed_step, Speed_Step.S05)
+	testing.expect_value(t, app_config.min_speed, 0.5)
+	testing.expect_value(t, app_config.max_speed, 2.5)
 	testing.expect_value(t, app_config.sections[0].id, .Subscriptions)
 	testing.expect(t, !app_config.sections[0].visible)
 	testing.expect_value(t, app_config.sections[1].id, .Search)
