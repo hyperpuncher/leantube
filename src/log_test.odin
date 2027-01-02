@@ -1,3 +1,4 @@
+#+test
 package main
 
 import "core:log"
@@ -38,4 +39,15 @@ rotating_log_writes_and_rotates :: proc(t: ^testing.T) {
 	   testing.expect(t, stat_err == nil) {
 		testing.expect(t, info.size > 0 && info.size <= 160)
 	}
+
+	// Exported logs must include the .1 backup tail when the active file just rotated.
+	log.info("after rotation")
+	prev_data, prev_err := os.read_entire_file(backup, context.temp_allocator)
+	testing.expect(t, prev_err == nil && len(prev_data) > 0)
+	old_sink := app_log_sink
+	app_log_sink = sink
+	defer {app_log_sink = old_sink}
+	exported := collect_export_logs(context.temp_allocator)
+	testing.expect(t, strings.contains(exported, string(prev_data)))
+	testing.expect(t, strings.contains(exported, "after rotation"))
 }

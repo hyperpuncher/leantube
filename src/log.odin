@@ -26,7 +26,7 @@ Rotating_Log :: struct {
 	mirror_stderr: bool,
 }
 
-@(private = "file")
+@(private = "package")
 app_log_sink: Rotating_Log
 
 @(private = "file")
@@ -269,14 +269,26 @@ collect_export_logs :: proc(allocator := context.allocator) -> string {
 			raw = data
 		}
 	} else {
-		path: string
+		path, backup_path: string
 		{
 			sync.guard(&app_log_sink.mutex)
 			path = strings.clone(app_log_sink.path, context.temp_allocator)
+			backup_path = strings.clone(app_log_sink.backup_path, context.temp_allocator)
 		}
 		if path != "" {
 			if data, err := os.read_entire_file(path, context.temp_allocator); err == nil {
 				raw = data
+			}
+		}
+		if len(raw) < LOG_EXPORT_MAX_BYTES && backup_path != "" {
+			if prev, err := os.read_entire_file(backup_path, context.temp_allocator);
+			   err == nil && len(prev) > 0 {
+				need := LOG_EXPORT_MAX_BYTES - len(raw)
+				if len(prev) > need {prev = prev[len(prev) - need:]}
+				joined := make([]u8, len(prev) + len(raw), context.temp_allocator)
+				copy(joined, prev)
+				copy(joined[len(prev):], raw)
+				raw = joined
 			}
 		}
 	}
