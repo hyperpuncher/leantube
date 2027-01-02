@@ -31,6 +31,7 @@ Network_Request :: struct {
 		Channel_Subscribe,
 		Watch_History,
 		Subtitles,
+		Export_Logs,
 	},
 	page, playback: u32,
 	position_ms:    f64,
@@ -66,6 +67,7 @@ Network_Result :: struct {
 		Channel_Subscription,
 		Channel_Subscribe,
 		Subtitles,
+		Log_Export,
 	},
 	page, playback: u32,
 	position_ms:    f64,
@@ -277,6 +279,8 @@ poll_network :: proc(renderer: ^sdl.Renderer) {
 		     .Login_Error:
 			if result.surface != nil {uploads += 1}
 			apply_auth_result(renderer, &result)
+		case .Log_Export:
+			apply_log_export_result(renderer, &result)
 		case:
 			if result.page != page {continue}
 			#partial switch result.kind {

@@ -2,6 +2,8 @@ package main
 
 import clay "../vendor/clay"
 import "core:fmt"
+import "core:strings"
+import "core:sync/chan"
 import sdl "vendor:sdl3"
 
 Settings_State :: struct {
@@ -9,6 +11,9 @@ Settings_State :: struct {
 	selected:      int,
 	focus_pending: bool,
 	limit_buf:     [32]u8,
+	log_uploading: bool,
+	log_url:       string,
+	log_qr:        ^sdl.Texture,
 }
 
 settings: Settings_State
@@ -29,8 +34,67 @@ toggle_section_with_notice :: proc(index: int) {
 }
 
 @(private = "file")
-settings_row_count :: proc() -> int {
+settings_log_row_index :: proc() -> int {
 	return SETTINGS_FIXED_ROWS + len(app_config.sections)
+}
+
+@(private = "file")
+settings_row_count :: proc() -> int {
+	return settings_log_row_index() + 1
+}
+
+@(private = "file")
+clear_exported_log :: proc() {
+	if settings.log_qr != nil {
+		sdl.DestroyTexture(settings.log_qr)
+		settings.log_qr = nil
+	}
+	delete(settings.log_url)
+	settings.log_url = ""
+}
+
+@(private = "file")
+copy_log_url :: proc() {
+	if settings.log_url == "" {return}
+	c_url := strings.clone_to_cstring(settings.log_url, context.temp_allocator)
+	if sdl.SetClipboardText(c_url) {
+		show_notice("Log link copied")
+	} else {
+		show_notice("Logs uploaded")
+	}
+}
+
+start_log_export :: proc() {
+	if settings.log_uploading {return}
+	if network_requests.impl == nil {
+		show_notice("Network unavailable")
+		return
+	}
+	settings.log_uploading = true
+	clear_exported_log()
+	if !chan.send(network_requests, Network_Request{kind = .Export_Logs}) {
+		settings.log_uploading = false
+		show_notice("Log upload failed")
+	}
+	dirty = true
+}
+
+apply_log_export_result :: proc(renderer: ^sdl.Renderer, result: ^Network_Result) {
+	settings.log_uploading = false
+	clear_exported_log()
+	if result.login_url == "" {
+		show_notice("Log upload failed")
+		dirty = true
+		return
+	}
+	c_url := strings.clone_to_cstring(result.login_url, context.temp_allocator)
+	copied := sdl.SetClipboardText(c_url)
+	show_notice(copied ? "Log link copied" : "Logs uploaded")
+	if settings.open {
+		settings.log_url = strings.clone(result.login_url)
+		settings.log_qr = make_qr_texture(renderer, settings.log_url)
+	}
+	dirty = true
 }
 
 open_settings :: proc() {
@@ -44,6 +108,7 @@ open_settings :: proc() {
 }
 
 close_settings :: proc() {
+	clear_exported_log()
 	settings.open = false
 	buf: [len(Navigation)]Navigation
 	items := config_visible_rail(&buf)
@@ -78,7 +143,8 @@ settings_key :: proc(code: sdl.Keycode) {
 			config_cycle_default_quality(delta)
 			_ = save_config()
 		case:
-			if config_move_section(settings.selected - SETTINGS_FIXED_ROWS, delta) {
+			if settings.selected < settings_log_row_index() &&
+			   config_move_section(settings.selected - SETTINGS_FIXED_ROWS, delta) {
 				settings.selected += delta
 				settings.focus_pending = true
 				_ = save_config()
@@ -93,7 +159,15 @@ settings_key :: proc(code: sdl.Keycode) {
 			config_cycle_default_quality(1)
 			_ = save_config()
 		case:
-			toggle_section_with_notice(settings.selected - SETTINGS_FIXED_ROWS)
+			if settings.selected == settings_log_row_index() {
+				if settings.log_url != "" {
+					copy_log_url()
+				} else {
+					start_log_export()
+				}
+			} else {
+				toggle_section_with_notice(settings.selected - SETTINGS_FIXED_ROWS)
+			}
 		}
 	}
 	dirty = true
@@ -152,6 +226,16 @@ settings_pointer :: proc(activate: bool) {
 			if activate {toggle_section_with_notice(i)}
 			return
 		}
+	}
+	log_row := settings_log_row_index()
+	if pointer_hit(clay.ID("settings-row", u32(log_row))) {
+		settings.selected = log_row
+		if activate {start_log_export()}
+		return
+	}
+	if settings.log_url != "" && pointer_hit(clay.ID("settings-log-card")) {
+		if activate {copy_log_url()}
+		return
 	}
 }
 
@@ -385,6 +469,80 @@ settings_layout :: proc() {
 						) {
 							icon(section.visible ? .Show : .Hide, 20, toggle_tint)
 							label(section.visible ? "Shown" : "Hidden", .Caption, toggle_color)
+						}
+					}
+				}
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(1)},
+					},
+					backgroundColor = COLOR_HOVER,
+				},
+				) {}
+				settings_option_row(
+					u32(settings_log_row_index()),
+					"Export logs",
+					settings.log_uploading ? "Uploading…" : "Upload",
+					"settings-export-logs-value",
+				)
+				if settings.log_url != "" {
+					card_hovered := pointer_hovered(clay.ID("settings-log-card"))
+					if clay.UI(clay.ID("settings-log-card"))(
+					{
+						layout = {
+							sizing = {width = clay.SizingGrow({})},
+							padding = padding(16, 16, 12, 12),
+							childGap = spacing(16),
+							childAlignment = {y = .Center},
+						},
+						backgroundColor = card_hovered ? COLOR_HOVER : COLOR_CONTROL,
+						cornerRadius = clay.CornerRadiusAll(scaled(12)),
+					},
+					) {
+						if settings.log_qr != nil {
+							qr_size := scaled(112)
+							if clay.UI()(
+							{
+								layout = {
+									sizing = {
+										width = clay.SizingFixed(qr_size + scaled(12)),
+										height = clay.SizingFixed(qr_size + scaled(12)),
+									},
+									childAlignment = {x = .Center, y = .Center},
+								},
+								backgroundColor = COLOR_TEXT,
+								cornerRadius = clay.CornerRadiusAll(scaled(8)),
+							},
+							) {
+								if clay.UI()(
+								{
+									layout = {
+										sizing = {
+											width = clay.SizingFixed(qr_size),
+											height = clay.SizingFixed(qr_size),
+										},
+									},
+									image = {imageData = settings.log_qr},
+								},
+								) {}
+							}
+						}
+						if clay.UI()(
+						{
+							layout = {
+								sizing = {width = clay.SizingGrow({})},
+								layoutDirection = .TopToBottom,
+								childGap = spacing(4),
+							},
+						},
+						) {
+							label(settings.log_url, .Small, COLOR_TEXT)
+							label(
+								"Scan QR or select to copy link, expires in 7 days",
+								.Caption,
+								COLOR_MUTED,
+							)
 						}
 					}
 				}

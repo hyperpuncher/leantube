@@ -1,5 +1,6 @@
 package main
 
+import "./http"
 import "base:runtime"
 import "core:fmt"
 import "core:log"
@@ -10,6 +11,8 @@ import "core:time"
 import sdl "vendor:sdl3"
 
 LOG_MAX_BYTES :: i64(512 * 1024) // 512 KiB per file; 2 files = 1 MiB max in tmpfs RAM.
+LOG_EXPORT_URL :: "https://leantube.app/log"
+LOG_EXPORT_MAX_BYTES :: 96 * 1024
 
 app_logger: log.Logger
 
@@ -239,4 +242,75 @@ close_logging :: proc() {
 		rotating_log_close(&app_log_sink)
 	}
 	app_logger = log.nil_logger()
+}
+
+collect_export_logs :: proc(allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	fmt.sbprintf(
+		&b,
+		"leantube %s (%v/%v %v)\n",
+		APP_VERSION,
+		ODIN_OS,
+		ODIN_ARCH,
+		ODIN_PLATFORM_SUBTARGET,
+	)
+
+	raw: []u8
+	when ODIN_PLATFORM_SUBTARGET == .Android {
+		pid_arg := fmt.tprintf("--pid=%d", os.get_pid())
+		state, stdout, _, exec_err := os.process_exec(
+			{command = {"logcat", "-d", "-v", "threadtime", "-t", "400", pid_arg}},
+			context.temp_allocator,
+		)
+		if exec_err == nil && state.exit_code == 0 {raw = stdout}
+	} else when ODIN_PLATFORM_SUBTARGET == .Default && ODIN_ARCH == .arm32 {
+		if data, err := os.read_entire_file(APP_TEMP_PREFIX + ".log", context.temp_allocator);
+		   err == nil {
+			raw = data
+		}
+	} else {
+		path: string
+		{
+			sync.guard(&app_log_sink.mutex)
+			path = strings.clone(app_log_sink.path, context.temp_allocator)
+		}
+		if path != "" {
+			if data, err := os.read_entire_file(path, context.temp_allocator); err == nil {
+				raw = data
+			}
+		}
+	}
+
+	if len(raw) == 0 {
+		strings.write_string(&b, "(no log output captured)\n")
+		return strings.to_string(b)
+	}
+	text := string(raw)
+	if len(text) > LOG_EXPORT_MAX_BYTES {
+		text = text[len(text) - LOG_EXPORT_MAX_BYTES:]
+		if nl := strings.index_byte(text, '\n'); nl >= 0 && nl + 1 < len(text) {
+			text = text[nl + 1:]
+		}
+	}
+	strings.write_string(&b, text)
+	return strings.to_string(b)
+}
+
+upload_logs :: proc(client: ^http.Client) -> (string, bool) {
+	body := collect_export_logs(context.temp_allocator)
+	resp, err := http.request(
+		client,
+		LOG_EXPORT_URL,
+		post_body = body,
+		headers = {"Content-Type: text/plain; charset=utf-8"},
+		timeout_ms = 10000,
+	)
+	defer delete(resp.body)
+	if err != nil || resp.status != 201 {
+		log.warnf("log export failed err=%v status=%d", err, resp.status)
+		return "", false
+	}
+	link := strings.trim_space(string(resp.body[:]))
+	if !strings.has_prefix(link, "https://") {return "", false}
+	return strings.clone(link), true
 }

@@ -134,16 +134,10 @@ account_initial_name :: proc(name: string) -> string {
 	return name[:size]
 }
 
-ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
-	if auth.login_qr != nil {return true}
-	if auth.login_code == "" || auth.login_url == "" {return false}
-	payload := fmt.tprintf(
-		strings.contains(auth.login_url, "?") ? "%s&user_code=%s" : "%s?user_code=%s",
-		auth.login_url,
-		auth.login_code,
-	)
+make_qr_texture :: proc(renderer: ^sdl.Renderer, payload: string) -> ^sdl.Texture {
+	if renderer == nil || payload == "" {return nil}
 	code, temp: [qr.BUFFER_LEN_MAX]u8
-	if !qr.encode_text(payload, temp[:], code[:], .Medium) {return false}
+	if !qr.encode_text(payload, temp[:], code[:], .Medium) {return nil}
 	// Store one pixel per module. SDL scales the QR with nearest sampling.
 	modules := qr.pixel_dimension(code[:])
 	pixels := make([][4]u8, modules * modules, context.temp_allocator)
@@ -155,12 +149,24 @@ ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
 		raw_data(pixels),
 		i32(modules * 4),
 	)
-	if surface == nil {return false}
+	if surface == nil {return nil}
 	defer sdl.DestroySurface(surface)
-	auth.login_qr = sdl.CreateTextureFromSurface(renderer, surface)
-	if auth.login_qr == nil {return false}
-	_ = sdl.SetTextureScaleMode(auth.login_qr, .NEAREST)
-	return true
+	tex := sdl.CreateTextureFromSurface(renderer, surface)
+	if tex == nil {return nil}
+	_ = sdl.SetTextureScaleMode(tex, .NEAREST)
+	return tex
+}
+
+ensure_login_qr :: proc(renderer: ^sdl.Renderer) -> bool {
+	if auth.login_qr != nil {return true}
+	if auth.login_code == "" || auth.login_url == "" {return false}
+	payload := fmt.tprintf(
+		strings.contains(auth.login_url, "?") ? "%s&user_code=%s" : "%s?user_code=%s",
+		auth.login_url,
+		auth.login_code,
+	)
+	auth.login_qr = make_qr_texture(renderer, payload)
+	return auth.login_qr != nil
 }
 
 // Back and the secondary action return to search for a signed-out user.

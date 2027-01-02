@@ -55,8 +55,19 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	assert(render(renderer))
 	assert(!clay.GetElementData(clay.ID("navigation-item", u32(Navigation.Search))).found)
 
+	// Export logs row and QR card render and clean up on close.
+	assert(clay.GetElementData(clay.ID("settings-export-logs-value")).found)
+	fake_log := Network_Result {
+		kind      = .Log_Export,
+		login_url = "https://leantube.app/log/abcd1234",
+	}
+	apply_log_export_result(renderer, &fake_log)
+	assert(settings.log_url == "https://leantube.app/log/abcd1234" && settings.log_qr != nil)
+	assert(render(renderer))
+	assert(clay.GetElementData(clay.ID("settings-log-card")).found)
+
 	key(sdl.K_AC_BACK)
-	assert(!settings.open)
+	assert(!settings.open && settings.log_url == "" && settings.log_qr == nil)
 }
 
 check_channels_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {

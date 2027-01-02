@@ -446,6 +446,9 @@ network_main :: proc(_: ^thread.Thread) {
 					delete(segments)
 				}
 			}
+		case .Export_Logs:
+			link, _ := upload_logs(&network_client)
+			if !post_network_result({kind = .Log_Export, login_url = link}) {return}
 		case .Subtitles:
 			cues, sub_error := yt.fetch_subtitles(&network_client, request.text, network_stopping)
 			if !post_network_result(
