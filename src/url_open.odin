@@ -2,6 +2,7 @@ package main
 
 import "./model"
 import yt "./youtube"
+import "core:net"
 import "core:strconv"
 import "core:strings"
 import sdl "vendor:sdl3"
@@ -76,54 +77,19 @@ parse_timestamp_seconds :: proc(raw: string) -> f64 {
 	return total
 }
 
-@(private = "file")
-query_param :: proc(query, name: string) -> string {
-	rest := query
-	for rest != "" {
-		part := rest
-		if amp := strings.index_byte(rest, '&'); amp >= 0 {
-			part = rest[:amp]
-			rest = rest[amp + 1:]
-		} else {
-			rest = ""
-		}
-		if eq := strings.index_byte(part, '='); eq >= 0 {
-			if part[:eq] == name {return part[eq + 1:]}
-		}
-	}
-	return ""
-}
-
 parse_youtube_link :: proc(raw: string) -> Parsed_Link {
 	token := extract_http_token(raw)
 	if token == "" {return {}}
 	if yt.video_id_valid(token) {
 		return {kind = .Video, id = token}
 	}
-	rest := token
-	if strings.has_prefix(rest, "https://") {
-		rest = rest[len("https://"):]
-	} else if strings.has_prefix(rest, "http://") {
-		rest = rest[len("http://"):]
-	} else {
-		return {}
-	}
-	if hash := strings.index_byte(rest, '#'); hash >= 0 {rest = rest[:hash]}
-	query := ""
-	if q := strings.index_byte(rest, '?'); q >= 0 {
-		query = rest[q + 1:]
-		rest = rest[:q]
-	}
-	host := rest
-	path := ""
-	if slash := strings.index_byte(rest, '/'); slash >= 0 {
-		host = rest[:slash]
-		path = rest[slash + 1:]
-	}
+	scheme, host, raw_path, queries, _ := net.split_url(token, context.temp_allocator)
+	if scheme != "https" && scheme != "http" {return {}}
+	path := strings.trim_prefix(raw_path, "/")
 	host_lower := strings.to_lower(host, context.temp_allocator)
-	pos_ms := parse_timestamp_seconds(query_param(query, "t")) * 1000
+	pos_ms := parse_timestamp_seconds(queries["t"]) * 1000
 	if pos_ms == 0 {
-		pos_ms = parse_timestamp_seconds(query_param(query, "start")) * 1000
+		pos_ms = parse_timestamp_seconds(queries["start"]) * 1000
 	}
 
 	if host_lower == "youtu.be" || host_lower == "www.youtu.be" {
@@ -141,7 +107,7 @@ parse_youtube_link :: proc(raw: string) -> Parsed_Link {
 		return {}
 	}
 	if path == "watch" {
-		if v := query_param(query, "v"); yt.video_id_valid(v) {
+		if v := queries["v"]; yt.video_id_valid(v) {
 			return {kind = .Video, id = v, position_ms = pos_ms}
 		}
 	}
@@ -155,7 +121,7 @@ parse_youtube_link :: proc(raw: string) -> Parsed_Link {
 		}
 	}
 	if path == "playlist" {
-		if list := query_param(query, "list"); len(list) >= 2 {
+		if list := queries["list"]; len(list) >= 2 {
 			return {kind = .Playlist, id = list}
 		}
 	}

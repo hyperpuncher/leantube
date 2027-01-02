@@ -1,6 +1,7 @@
 package youtube
 
 import "../http"
+import "core:encoding/entity"
 import "core:encoding/json"
 import "core:math"
 import "core:mem"
@@ -133,9 +134,7 @@ normalize_cue_text :: proc(raw: string) -> string {
 
 @(private = "file")
 decode_xml_text :: proc(raw: string) -> string {
-	b: strings.Builder
-	strings.builder_init(&b)
-	defer strings.builder_destroy(&b)
+	b := strings.builder_make(context.temp_allocator)
 	i := 0
 	for i < len(raw) {
 		if raw[i] == '<' {
@@ -148,53 +147,17 @@ decode_xml_text :: proc(raw: string) -> string {
 			i += end + 1
 			continue
 		}
-		if raw[i] == '&' {
-			semi := strings.index_byte(raw[i:], ';')
-			if semi > 1 && semi <= 10 {
-				ent := raw[i + 1:i + semi]
-				written := true
-				switch ent {
-				case "amp":
-					strings.write_byte(&b, '&')
-				case "lt":
-					strings.write_byte(&b, '<')
-				case "gt":
-					strings.write_byte(&b, '>')
-				case "quot":
-					strings.write_byte(&b, '"')
-				case "apos", "#39":
-					strings.write_byte(&b, '\'')
-				case "nbsp":
-					strings.write_byte(&b, ' ')
-				case:
-					if len(ent) >= 2 && ent[0] == '#' {
-						code: u64
-						ok: bool
-						if len(ent) >= 3 && (ent[1] == 'x' || ent[1] == 'X') {
-							code, ok = strconv.parse_u64(ent[2:], 16)
-						} else {
-							code, ok = strconv.parse_u64(ent[1:], 10)
-						}
-						if ok && code > 0 && code <= 0x10FFFF {
-							buf, n := utf8.encode_rune(rune(code))
-							strings.write_bytes(&b, buf[:n])
-						} else {
-							written = false
-						}
-					} else {
-						written = false
-					}
-				}
-				if written {
-					i += semi + 1
-					continue
-				}
-			}
+		if strings.has_prefix(raw[i:], "&nbsp;") {
+			strings.write_byte(&b, ' ')
+			i += len("&nbsp;")
+			continue
 		}
 		strings.write_byte(&b, raw[i])
 		i += 1
 	}
-	return normalize_cue_text(strings.to_string(b))
+	stripped := strings.to_string(b)
+	decoded, err := entity.decode_xml(stripped, {.Keep_Unknown_Entities}, context.temp_allocator)
+	return normalize_cue_text(err == .None ? decoded : stripped)
 }
 
 // BBC broadcast subtitles target two 37-character lines and 180 words per
