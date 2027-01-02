@@ -256,7 +256,7 @@ render :: proc(
 		player_layout(elapsed, total, speed, quality)
 	}
 	toast_layout()
-	commands := clay.EndLayout(0)
+	commands := clay.EndLayout(dt)
 	if controls_visible &&
 	   !overlay_external_fades &&
 	   (!player_fade(renderer, "player-header", true, scaled(32)) ||
@@ -281,7 +281,7 @@ render :: proc(
 			} else if settings.in_content {
 				relayout |= reveal_scroll_item(
 					clay.ID("settings-scroll"),
-					clay.ID("settings-row", u32(settings.selected)),
+					settings_focus_row_id(settings.selected),
 				)
 			}
 		}

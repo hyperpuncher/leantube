@@ -20,19 +20,27 @@ Settings_Picker :: enum {
 	Speed_Step,
 }
 
+Section_Focus :: enum {
+	Row,
+	Move_Up,
+	Move_Down,
+}
+
 Settings_State :: struct {
-	open:            bool,
-	category:        Settings_Category,
-	in_content:      bool,
-	selected:        int,
-	picker:          Settings_Picker,
-	picker_selected: int,
-	focus_pending:   bool,
-	limit_buf:       [32]u8,
-	summary_buf:     [64]u8,
-	log_uploading:   bool,
-	log_url:         string,
-	log_qr:          ^sdl.Texture,
+	open:               bool,
+	category:           Settings_Category,
+	in_content:         bool,
+	selected:           int,
+	section_col:        Section_Focus,
+	section_anim_until: u64,
+	picker:             Settings_Picker,
+	picker_selected:    int,
+	focus_pending:      bool,
+	limit_buf:          [32]u8,
+	summary_buf:        [64]u8,
+	log_uploading:      bool,
+	log_url:            string,
+	log_qr:             ^sdl.Texture,
 }
 
 settings: Settings_State
@@ -73,6 +81,39 @@ PLAYBACK_PICKERS := [4]Settings_Picker {
 	.Default_Quality,
 	.Default_Speed,
 	.Speed_Step,
+}
+
+settings_animating :: proc() -> bool {
+	return(
+		settings.open &&
+		settings.section_anim_until != 0 &&
+		sdl.GetTicks() < settings.section_anim_until \
+	)
+}
+
+settings_focus_row_id :: proc(row: int) -> clay.ElementId {
+	if settings.category == .Sections && row >= 0 && row < len(app_config.sections) {
+		return clay.ID("settings-section", u32(app_config.sections[row].id))
+	}
+	return clay.ID("settings-row", u32(row))
+}
+
+@(private = "file")
+move_section_animated :: proc(index, delta: int) -> bool {
+	if !config_move_section(index, delta) {return false}
+	last := len(app_config.sections) - 1
+	settings.selected = clamp(index + delta, 0, last)
+	if settings.section_col == .Move_Up && settings.selected == 0 {
+		settings.section_col = last > 0 ? .Move_Down : .Row
+	} else if settings.section_col == .Move_Down && settings.selected == last {
+		settings.section_col = last > 0 ? .Move_Up : .Row
+	}
+	if !instant_animations {
+		settings.section_anim_until = sdl.GetTicks() + 260
+	}
+	settings.focus_pending = true
+	_ = save_config()
+	return true
 }
 
 @(private = "file")
@@ -240,6 +281,8 @@ open_settings :: proc() {
 	settings.category = .Playback
 	settings.in_content = !mobile_portrait()
 	settings.selected = 0
+	settings.section_col = .Row
+	settings.section_anim_until = 0
 	settings.picker = .None
 	settings.focus_pending = true
 	dirty = true
@@ -248,6 +291,7 @@ open_settings :: proc() {
 close_settings :: proc() {
 	if !settings.open {return}
 	clear_exported_log()
+	settings.section_anim_until = 0
 	settings.picker = .None
 	settings.open = false
 	buf: [len(Navigation)]Navigation
@@ -300,6 +344,7 @@ settings_key :: proc(code: sdl.Keycode) {
 		case sdl.K_RIGHT, sdl.K_RETURN, sdl.K_KP_ENTER:
 			settings.in_content = true
 			settings.selected = 0
+			settings.section_col = .Row
 			settings.focus_pending = true
 		case sdl.K_LEFT:
 			close_settings()
@@ -313,28 +358,33 @@ settings_key :: proc(code: sdl.Keycode) {
 	switch code {
 	case sdl.K_UP:
 		settings.selected = max(0, settings.selected - 1)
+		settings.section_col = .Row
 		settings.focus_pending = true
 	case sdl.K_DOWN:
 		settings.selected = min(max(0, count - 1), settings.selected + 1)
+		settings.section_col = .Row
 		settings.focus_pending = true
 	case sdl.K_LEFT:
-		switch settings.category {
-		case .Playback, .Diagnostics:
-			settings.in_content = false
-		case .Sections:
-			if config_move_section(settings.selected, -1) {
-				settings.selected = max(0, settings.selected - 1)
-				settings.focus_pending = true
-				_ = save_config()
+		if settings.category == .Sections && settings.section_col != .Row {
+			if settings.section_col == .Move_Down && settings.selected > 0 {
+				settings.section_col = .Move_Up
 			} else {
-				settings.in_content = false
+				settings.section_col = .Row
 			}
+		} else {
+			settings.in_content = false
 		}
 	case sdl.K_RIGHT:
-		if settings.category == .Sections && config_move_section(settings.selected, 1) {
-			settings.selected = min(count - 1, settings.selected + 1)
-			settings.focus_pending = true
-			_ = save_config()
+		if settings.category == .Sections {
+			can_up := settings.selected > 0
+			can_down := settings.selected + 1 < count
+			switch settings.section_col {
+			case .Row:
+				if can_up {settings.section_col = .Move_Up} else if can_down {settings.section_col = .Move_Down}
+			case .Move_Up:
+				if can_down {settings.section_col = .Move_Down}
+			case .Move_Down:
+			}
 		}
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		switch settings.category {
@@ -343,7 +393,14 @@ settings_key :: proc(code: sdl.Keycode) {
 				open_settings_picker(PLAYBACK_PICKERS[settings.selected])
 			}
 		case .Sections:
-			toggle_section_with_notice(settings.selected)
+			switch settings.section_col {
+			case .Move_Up:
+				_ = move_section_animated(settings.selected, -1)
+			case .Move_Down:
+				_ = move_section_animated(settings.selected, 1)
+			case .Row:
+				toggle_section_with_notice(settings.selected)
+			}
 		case .Diagnostics:
 			if settings.log_url != "" {
 				copy_log_url()
@@ -357,11 +414,6 @@ settings_key :: proc(code: sdl.Keycode) {
 
 settings_pointer :: proc(activate: bool) {
 	if settings.picker != .None {
-		if activate && pointer_outside(clay.ID("settings-picker")) {
-			settings.picker = .None
-			dirty = true
-			return
-		}
 		count := picker_option_count()
 		for i in 0 ..< count {
 			if pointer_hit(clay.ID("settings-picker-option", u32(i))) {
@@ -387,6 +439,7 @@ settings_pointer :: proc(activate: bool) {
 				if settings.category != cat {
 					settings.category = cat
 					settings.selected = 0
+					settings.section_col = .Row
 				}
 				settings.picker = .None
 				settings.in_content = true
@@ -411,32 +464,34 @@ settings_pointer :: proc(activate: bool) {
 			}
 		}
 	case .Sections:
-		for _, i in app_config.sections {
-			up_id := clay.ID("settings-up", u32(i))
-			down_id := clay.ID("settings-down", u32(i))
+		for section, i in app_config.sections {
+			sid := u32(section.id)
+			up_id := clay.ID("settings-up", sid)
+			down_id := clay.ID("settings-down", sid)
 			if pointer_hit(up_id) {
-				if activate && config_move_section(i, -1) {
+				if activate {
 					settings.in_content = true
-					settings.selected = max(0, i - 1)
-					_ = save_config()
+					settings.section_col = .Row
+					_ = move_section_animated(i, -1)
 				}
 				return
 			}
 			if pointer_hit(down_id) {
-				if activate && config_move_section(i, 1) {
+				if activate {
 					settings.in_content = true
-					settings.selected = min(len(app_config.sections) - 1, i + 1)
-					_ = save_config()
+					settings.section_col = .Row
+					_ = move_section_animated(i, 1)
 				}
 				return
 			}
-			if (pointer_hit(clay.ID("settings-toggle", u32(i))) ||
-				   pointer_hit(clay.ID("settings-row", u32(i)))) &&
+			if (pointer_hit(clay.ID("settings-toggle", sid)) ||
+				   pointer_hit(clay.ID("settings-section", sid))) &&
 			   !press_over(up_id) &&
 			   !press_over(down_id) {
 				if activate {
 					settings.in_content = true
 					settings.selected = i
+					settings.section_col = .Row
 					toggle_section_with_notice(i)
 				}
 				return
@@ -470,7 +525,7 @@ m3_card_corners :: proc(first, last: bool) -> clay.CornerRadius {
 @(private = "file")
 settings_option_row :: proc(
 	row_index: u32,
-	title, subtitle, value, value_id: string,
+	title, subtitle, value: string,
 	corners: clay.CornerRadius = {},
 ) {
 	focused :=
@@ -509,7 +564,7 @@ settings_option_row :: proc(
 			label(title, .Small, COLOR_TEXT, .Words)
 			if subtitle != "" {label(subtitle, .Caption, COLOR_MUTED, .Words)}
 		}
-		if clay.UI(clay.ID(value_id))(
+		if clay.UI(clay.ID("settings-value", row_index))(
 		{
 			layout = {
 				sizing = {height = clay.SizingFixed(pill_h)},
@@ -526,9 +581,11 @@ settings_option_row :: proc(
 }
 
 @(private = "file")
-settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled: bool) {
-	hovered := enabled && settings.picker == .None && pointer_hovered(id)
-	bg := hovered ? COLOR_TRACK : (enabled ? COLOR_CONTROL : COLOR_CONTROL_DIM)
+settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled, focused: bool) {
+	hovered := enabled && !focused && settings.picker == .None && pointer_hovered(id)
+	bg :=
+		focused ? COLOR_TEXT : (hovered ? COLOR_TRACK : (enabled ? COLOR_CONTROL : COLOR_CONTROL_DIM))
+	tint: ^clay.Color = focused ? &TINT_DARK : (enabled ? nil : &TINT_DISABLED)
 	size := scaled(view.mobile ? 44 : 40)
 	if clay.UI(id)(
 	{
@@ -540,7 +597,7 @@ settings_action_button :: proc(id: clay.ElementId, glyph: Icon, enabled: bool) {
 		cornerRadius = clay.CornerRadiusAll(size / 2),
 	},
 	) {
-		icon(glyph, 20, enabled ? nil : &TINT_DISABLED)
+		icon(glyph, 20, tint)
 	}
 }
 
@@ -764,7 +821,6 @@ settings_active_pane :: proc() {
 					"Default section",
 					"Screen opened on launch",
 					NAV_ITEMS[config_effective_default_section()].label,
-					"settings-default-section-value",
 					m3_card_corners(true, false),
 				)
 				settings_option_row(
@@ -772,7 +828,6 @@ settings_active_pane :: proc() {
 					"Default quality",
 					"Preferred stream resolution",
 					QUALITY_PREFS[app_config.default_quality].label,
-					"settings-default-quality-value",
 					m3_card_corners(false, false),
 				)
 				settings_option_row(
@@ -780,7 +835,6 @@ settings_active_pane :: proc() {
 					"Default speed",
 					"Playback speed when a video starts",
 					format_speed(config_default_speed()),
-					"settings-default-speed-value",
 					m3_card_corners(false, false),
 				)
 				settings_option_row(
@@ -788,19 +842,20 @@ settings_active_pane :: proc() {
 					"Speed step",
 					"Increment for speed menu and keys",
 					SPEED_STEPS[app_config.speed_step].label,
-					"settings-speed-step-value",
 					m3_card_corners(false, true),
 				)
 			case .Sections:
 				for section, i in app_config.sections {
-					focused :=
+					sid := u32(section.id)
+					row_id := clay.ID("settings-section", sid)
+					row_focused :=
 						!touch_mode &&
 						settings.picker == .None &&
 						settings.in_content &&
 						settings.selected == i
-					hovered := !focused && pointer_hovered(clay.ID("settings-row", u32(i)))
+					hovered := !row_focused && pointer_hovered(row_id)
 					item := NAV_ITEMS[section.id]
-					if clay.UI(clay.ID("settings-row", u32(i)))(
+					if clay.UI(row_id)(
 					{
 						layout = {
 							sizing = {
@@ -811,22 +866,34 @@ settings_active_pane :: proc() {
 							childGap = spacing(12),
 							childAlignment = {y = .Center},
 						},
-						backgroundColor = focused || hovered ? COLOR_HOVER : COLOR_SURFACE,
+						backgroundColor = row_focused || hovered ? COLOR_HOVER : COLOR_SURFACE,
 						cornerRadius = m3_card_corners(i == 0, i + 1 == len(app_config.sections)),
+						transition = {
+							handler = clay.EaseOut,
+							duration = instant_animations ? 0 : 0.22,
+							properties = {.Y},
+							interactionHandling = .AllowInteractionsWhileTransitioningPosition,
+						},
 					},
 					) {
 						icon(item.icon, 24, section.visible ? nil : &TINT_MUTED)
 						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {
 							label(item.label, .Small, section.visible ? COLOR_TEXT : COLOR_MUTED)
 						}
-						settings_action_button(clay.ID("settings-up", u32(i)), .Chevron_Up, i > 0)
 						settings_action_button(
-							clay.ID("settings-down", u32(i)),
+							clay.ID("settings-up", sid),
+							.Chevron_Up,
+							i > 0,
+							row_focused && settings.section_col == .Move_Up,
+						)
+						settings_action_button(
+							clay.ID("settings-down", sid),
 							.Chevron_Down,
 							i + 1 < len(app_config.sections),
+							row_focused && settings.section_col == .Move_Down,
 						)
 						settings_switch(
-							clay.ID("settings-toggle", u32(i)),
+							clay.ID("settings-toggle", sid),
 							section.visible,
 							config_can_show_section(i),
 						)
@@ -839,7 +906,6 @@ settings_active_pane :: proc() {
 					"Export logs",
 					"Upload recent logs for bug reports, expires in 7 days",
 					settings.log_uploading ? "Uploading…" : "Upload",
-					"settings-export-logs-value",
 					m3_card_corners(true, !has_log),
 				)
 				if has_log {

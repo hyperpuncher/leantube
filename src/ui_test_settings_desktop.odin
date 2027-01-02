@@ -81,19 +81,24 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	key(sdl.K_RETURN)
 	assert(!config_section_visible(.Search))
 	key(sdl.K_DOWN)
-	key(sdl.K_LEFT)
-	assert(app_config.sections[0].id == .Subscriptions)
+	// Right focuses Move Up (^), Enter moves Subscriptions above Search.
+	key(sdl.K_RIGHT)
+	assert(settings.section_col == .Move_Up)
+	key(sdl.K_RETURN)
+	assert(app_config.sections[0].id == .Subscriptions && settings.selected == 0)
 	assert(render(renderer))
 	assert(!clay.GetElementData(clay.ID("navigation-item", u32(Navigation.Search))).found)
 
-	// Navigate to Diagnostics via arrow keys (Left at row 0 -> Down -> Right).
+	// Left steps back from Move button -> row -> category rail.
+	key(sdl.K_LEFT)
+	assert(settings.in_content && settings.section_col == .Row)
 	key(sdl.K_LEFT)
 	assert(!settings.in_content)
 	key(sdl.K_DOWN)
 	key(sdl.K_RIGHT)
 	assert(settings.category == .Diagnostics && settings.in_content)
 	assert(render(renderer))
-	assert(clay.GetElementData(clay.ID("settings-export-logs-value")).found)
+	assert(clay.GetElementData(clay.ID("settings-value", 0)).found)
 	fake_log := Network_Result {
 		kind      = .Log_Export,
 		login_url = "https://leantube.app/log/abcd1234",
