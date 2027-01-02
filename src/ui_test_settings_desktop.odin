@@ -50,6 +50,25 @@ check_settings_ui :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) {
 	key(sdl.K_DOWN)
 	key(sdl.K_RETURN)
 	assert(settings.picker == .None && app_config.default_quality == .P2160)
+	// Select Speed step = 0.1x and Default speed = 1.1x via picker popups.
+	key(sdl.K_DOWN)
+	key(sdl.K_DOWN)
+	assert(settings.selected == 3)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .Speed_Step)
+	key(sdl.K_UP)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .None && app_config.speed_step == .S10)
+	key(sdl.K_UP)
+	assert(settings.selected == 2)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .Default_Speed && render(renderer))
+	key(sdl.K_DOWN)
+	key(sdl.K_RETURN)
+	assert(settings.picker == .None && app_config.default_speed == 1.1)
+	// Restore default 0.25x step and 1x speed for subsequent player tests.
+	app_config.speed_step = .S25
+	app_config.default_speed = 1
 
 	// Navigate to Sections category using arrow keys (Left -> Down -> Right).
 	key(sdl.K_LEFT)

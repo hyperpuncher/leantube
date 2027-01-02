@@ -21,6 +21,19 @@
 			"enum": ["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"],
 			"default": "best"
 		},
+		"default_speed": {
+			"description": "Default playback speed when a video starts.",
+			"type": "number",
+			"minimum": 0.25,
+			"maximum": 4,
+			"default": 1
+		},
+		"speed_step": {
+			"description": "Step size for the playback speed menu and keyboard shortcuts.",
+			"type": "string",
+			"enum": ["0.05", "0.1", "0.25", "0.5"],
+			"default": "0.25"
+		},
 		"sections": {
 			"description": "Order and visibility of sections shown in the navigation rail.",
 			"type": "array",

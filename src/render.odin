@@ -4,7 +4,6 @@ import clay "../vendor/clay"
 import "./model"
 import "base:runtime"
 import "core:c"
-import "core:fmt"
 import "core:log"
 import "core:math"
 import sdl "vendor:sdl3"
@@ -213,7 +212,7 @@ render :: proc(
 	if clear_background &&
 	   (!set_color(renderer, color) || !sdl.RenderClear(renderer)) {return false}
 	// Clay borrows these stack strings until the render commands have been drawn.
-	elapsed_buf, total_buf, speed_buf: [16]u8
+	elapsed_buf, total_buf: [16]u8
 	elapsed, total, speed, quality: string
 	// Each scroll update must have a layout. Idle updates without layouts
 	// make Clay discard the container and its saved scroll position.
@@ -253,7 +252,7 @@ render :: proc(
 		elapsed = model.format_time(elapsed_buf[:], shown_position())
 		total = model.format_time(total_buf[:], duration_ms, "--:--")
 		quality = model.quality_label(stream_width, stream_height)
-		if player_rate_supported() {speed = fmt.bprintf(speed_buf[:], "%g×", rate)}
+		if player_rate_supported() {speed = format_speed(rate)}
 		player_layout(elapsed, total, speed, quality)
 	}
 	toast_layout()
@@ -272,12 +271,19 @@ render :: proc(
 				clay.ID("card-action", u32(card_menu.selected)),
 			)
 		}
-		if settings.open && settings.in_content && settings.focus_pending {
+		if settings.open && settings.focus_pending {
 			settings.focus_pending = false
-			relayout |= reveal_scroll_item(
-				clay.ID("settings-scroll"),
-				clay.ID("settings-row", u32(settings.selected)),
-			)
+			if settings.picker != .None {
+				relayout |= reveal_scroll_item(
+					clay.ID("settings-picker-scroll"),
+					clay.ID("settings-picker-option", u32(settings.picker_selected)),
+				)
+			} else if settings.in_content {
+				relayout |= reveal_scroll_item(
+					clay.ID("settings-scroll"),
+					clay.ID("settings-row", u32(settings.selected)),
+				)
+			}
 		}
 		if relayout {
 			clay.BeginLayout()

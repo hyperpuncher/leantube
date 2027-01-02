@@ -2,6 +2,7 @@ package main
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -29,6 +30,27 @@ QUALITY_PREFS := [Quality_Preference]struct {
 	.P360  = {"360p", "360p", 360},
 }
 
+// webOS Starfish hardware audio supports 0.5x-2x; Linux mpv and Android Media3 support 0.25x-4x.
+SPEED_MIN_PCT :: 50 when ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default else 25
+SPEED_MAX_PCT :: 200 when ODIN_ARCH == .arm32 && ODIN_PLATFORM_SUBTARGET == .Default else 400
+
+Speed_Step :: enum {
+	S05,
+	S10,
+	S25,
+	S50,
+}
+
+SPEED_STEPS := [Speed_Step]struct {
+	key, label: string,
+	pct:        int,
+} {
+	.S05 = {"0.05", "0.05×", 5},
+	.S10 = {"0.1", "0.1×", 10},
+	.S25 = {"0.25", "0.25×", 25},
+	.S50 = {"0.5", "0.5×", 50},
+}
+
 CONFIGURABLE_SECTIONS :: [8]Navigation {
 	.Search,
 	.Subscriptions,
@@ -48,12 +70,16 @@ Section_Config :: struct {
 App_Config :: struct {
 	default_section: Navigation,
 	default_quality: Quality_Preference,
+	default_speed:   f64,
+	speed_step:      Speed_Step,
 	sections:        [len(CONFIGURABLE_SECTIONS)]Section_Config,
 }
 
 DEFAULT_CONFIG :: App_Config {
 	default_section = .Subscriptions,
 	default_quality = .Best,
+	default_speed   = 1,
+	speed_step      = .S25,
 	sections        = {
 		{.Search, true},
 		{.Subscriptions, true},
@@ -80,6 +106,53 @@ quality_from_key :: proc(key: string) -> (Quality_Preference, bool) {
 	return .Best, false
 }
 
+speed_step_from_key :: proc(key: string) -> (Speed_Step, bool) {
+	for pref, step in SPEED_STEPS {
+		if pref.key == key {return step, true}
+	}
+	return .S25, false
+}
+
+config_default_speed :: proc() -> f64 {
+	v := app_config.default_speed
+	if math.is_nan(v) || math.is_inf(v) || v <= 0 {return 1}
+	pct := clamp(int(math.round(v * 100)), SPEED_MIN_PCT, SPEED_MAX_PCT)
+	return f64(pct) / 100
+}
+
+// Return the aligned speed grid (in hundredths) for step within platform min/max bounds.
+speed_bounds :: proc(
+	step: Speed_Step = app_config.speed_step,
+) -> (
+	first_pct, step_pct, count: int,
+) {
+	step_pct = SPEED_STEPS[step].pct
+	first_pct = ((SPEED_MIN_PCT + step_pct - 1) / step_pct) * step_pct
+	last_pct := (SPEED_MAX_PCT / step_pct) * step_pct
+	count = (last_pct - first_pct) / step_pct + 1
+	return
+}
+
+speed_option_value :: proc(index: int, step: Speed_Step = app_config.speed_step) -> f64 {
+	first, step_pct, count := speed_bounds(step)
+	return f64(first + clamp(index, 0, count - 1) * step_pct) / 100
+}
+
+speed_option_index :: proc(value: f64, step: Speed_Step = app_config.speed_step) -> int {
+	first, step_pct, count := speed_bounds(step)
+	pct := int(math.round(value * 100))
+	return clamp((pct - first + step_pct / 2) / step_pct, 0, count - 1)
+}
+
+format_speed :: proc(value: f64, allocator := context.temp_allocator) -> string {
+	pct := int(math.round(value * 100))
+	if pct % 100 == 0 {return fmt.aprintf("%d×", pct / 100, allocator = allocator)}
+	if pct % 10 == 0 {
+		return fmt.aprintf("%d.%d×", pct / 100, (pct % 100) / 10, allocator = allocator)
+	}
+	return fmt.aprintf("%d.%02d×", pct / 100, pct % 100, allocator = allocator)
+}
+
 config_path :: proc() -> string {
 	directory := config_directory
 	if directory == "" {directory = auth.directory}
@@ -100,6 +173,8 @@ Config_JSON :: struct {
 	schema:          string `json:"$schema,omitempty"`,
 	default_section: string `json:"default_section"`,
 	default_quality: string `json:"default_quality"`,
+	default_speed:   f64 `json:"default_speed,omitempty"`,
+	speed_step:      string `json:"speed_step,omitempty"`,
 	sections:        []Config_Section_JSON `json:"sections"`,
 }
 
@@ -117,6 +192,8 @@ save_config :: proc() -> bool {
 		schema          = CONFIG_SCHEMA_URL,
 		default_section = section_key(app_config.default_section),
 		default_quality = QUALITY_PREFS[app_config.default_quality].key,
+		default_speed   = config_default_speed(),
+		speed_step      = SPEED_STEPS[app_config.speed_step].key,
 		sections        = sections[:],
 	}
 	data, error := json.marshal(payload, {pretty = true, use_spaces = false})
@@ -153,6 +230,7 @@ load_config :: proc() -> bool {
 		delete(stored.schema)
 		delete(stored.default_section)
 		delete(stored.default_quality)
+		delete(stored.speed_step)
 		for section in stored.sections {delete(section.id)}
 		delete(stored.sections)
 	}
@@ -162,6 +240,15 @@ load_config :: proc() -> bool {
 	}
 	if q, ok := quality_from_key(stored.default_quality); ok {
 		app_config.default_quality = q
+	}
+	if stored.default_speed > 0 &&
+	   !math.is_nan(stored.default_speed) &&
+	   !math.is_inf(stored.default_speed) {
+		pct := clamp(int(math.round(stored.default_speed * 100)), SPEED_MIN_PCT, SPEED_MAX_PCT)
+		app_config.default_speed = f64(pct) / 100
+	}
+	if step, ok := speed_step_from_key(stored.speed_step); ok {
+		app_config.speed_step = step
 	}
 	if len(stored.sections) > 0 {
 		seen: [Navigation]bool

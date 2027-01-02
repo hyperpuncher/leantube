@@ -4,7 +4,6 @@ import clay "../vendor/clay"
 import "./model"
 import yt "./youtube"
 import "core:fmt"
-import "core:math"
 import "core:strings"
 import sdl "vendor:sdl3"
 
@@ -17,10 +16,7 @@ Player_Menu :: enum {
 	Fullscreen,
 }
 
-@(rodata)
-PLAYER_SPEEDS := [7]f64{0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}
-@(rodata)
-PLAYER_SPEED_LABELS := [7]string{"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"}
+
 @(rodata)
 PLAYER_CONTROLS := [5]Player_Menu{.Speed, .Audio, .Subtitles, .Quality, .Fullscreen}
 @(rodata)
@@ -127,8 +123,9 @@ chapter_at :: proc(pos_ms: f64) -> (index: int, chapter: yt.Chapter, ok: bool) {
 
 step_player_speed :: proc(delta: int) -> bool {
 	if !player_rate_supported() || delta == 0 {return false}
-	idx := clamp(player_speed_index(rate) + delta, 0, len(PLAYER_SPEEDS) - 1)
-	next := PLAYER_SPEEDS[idx]
+	_, _, count := speed_bounds()
+	idx := clamp(speed_option_index(rate) + delta, 0, count - 1)
+	next := speed_option_value(idx)
 	if next == rate {return false}
 	if !player_rate(next) {return false}
 	rate = next
@@ -136,24 +133,14 @@ step_player_speed :: proc(delta: int) -> bool {
 	return true
 }
 
-player_speed_index :: proc(value: f64) -> int {
-	best := 2
-	best_diff := math.abs(value - PLAYER_SPEEDS[2])
-	for speed, i in PLAYER_SPEEDS {
-		diff := math.abs(value - speed)
-		if diff < best_diff {
-			best, best_diff = i, diff
-		}
-	}
-	return best
-}
 
 player_menu_count :: proc(menu: Player_Menu = player_menu) -> int {
 	switch menu {
 	case .None, .Fullscreen:
 		return 0
 	case .Speed:
-		return len(PLAYER_SPEEDS)
+		_, _, count := speed_bounds()
+		return count
 	case .Audio:
 		return len(player_audio_tracks)
 	case .Subtitles:
@@ -169,7 +156,7 @@ player_menu_active_index :: proc(menu: Player_Menu = player_menu) -> int {
 	case .None, .Fullscreen:
 		return -1
 	case .Speed:
-		return player_speed_index(rate)
+		return speed_option_index(rate)
 	case .Audio:
 		return player_audio_index
 	case .Subtitles:
@@ -269,7 +256,7 @@ select_player_menu_item :: proc(index: int, renderer: ^sdl.Renderer = nil) {
 	switch menu {
 	case .None, .Fullscreen:
 	case .Speed:
-		next := PLAYER_SPEEDS[index]
+		next := speed_option_value(index)
 		if next != rate && player_rate(next) {rate = next}
 		player_menu = .None
 		show_player_controls()
@@ -367,7 +354,7 @@ player_menu_row_info :: proc(menu: Player_Menu, i: int) -> (text, badge: string)
 	switch menu {
 	case .None, .Fullscreen:
 	case .Speed:
-		return PLAYER_SPEED_LABELS[i], ""
+		return format_speed(speed_option_value(i)), ""
 	case .Audio:
 		tr := player_audio_tracks[i]
 		b := tr.is_original ? "Original" : tr.is_descriptive ? "Descriptive" : ""

@@ -25,6 +25,7 @@ playback_limits: [4]yt.Video_Limit
 running, paused, loaded, browsing, resolving, return_to_grid, dirty, library_focus_pending, legacy_plane, hdr_unsupported: bool
 notice: string
 show_notice :: proc(message: string) {notice = message}
+config_default_speed :: proc() -> f64 {return 1}
 clear_player_qualities :: proc() {}
 sync_subtitles_dirty :: proc(_: f64) -> bool {return false}
 stream_width, stream_height, selected: int

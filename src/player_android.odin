@@ -264,7 +264,7 @@ load_video :: proc(
 			start_ms = skipped
 		}
 	}
-	rate = 1
+	rate = config_default_speed()
 	notice = ""
 
 	video_cstr := strings.clone_to_cstring(stream.url)

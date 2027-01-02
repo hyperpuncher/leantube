@@ -184,7 +184,7 @@ load_video :: proc(
 		position_ms    = start,
 		seek_target_ms = -1,
 	}
-	rate = 1
+	rate = config_default_speed()
 	notice = ""
 	dirty = true
 }

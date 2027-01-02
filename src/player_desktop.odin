@@ -141,7 +141,7 @@ load_video :: proc(
 			cur_stream := stream
 			cur_pos := position_ms
 			cur_paused := start_paused
-			cur_rate: f64 = 1
+			cur_rate := config_default_speed()
 			final_ms: f64
 			finished: bool
 			err_msg: string
@@ -243,7 +243,7 @@ start_video :: proc() {
 		position_ms    = model.video_resume_position(catalog.videos[selected]),
 		seek_target_ms = -1,
 	}
-	rate = 1
+	rate = config_default_speed()
 	dirty = true
 }
 

@@ -16,6 +16,8 @@ Settings_Picker :: enum {
 	None,
 	Default_Section,
 	Default_Quality,
+	Default_Speed,
+	Speed_Step,
 }
 
 Settings_State :: struct {
@@ -66,10 +68,18 @@ toggle_section_with_notice :: proc(index: int) {
 }
 
 @(private = "file")
+PLAYBACK_PICKERS := [4]Settings_Picker {
+	.Default_Section,
+	.Default_Quality,
+	.Default_Speed,
+	.Speed_Step,
+}
+
+@(private = "file")
 settings_category_row_count :: proc(cat: Settings_Category) -> int {
 	switch cat {
 	case .Playback:
-		return 2
+		return len(PLAYBACK_PICKERS)
 	case .Sections:
 		return len(app_config.sections)
 	case .Diagnostics:
@@ -105,7 +115,12 @@ open_settings_picker :: proc(kind: Settings_Picker) {
 		}
 	case .Default_Quality:
 		settings.picker_selected = int(app_config.default_quality)
+	case .Default_Speed:
+		settings.picker_selected = speed_option_index(config_default_speed())
+	case .Speed_Step:
+		settings.picker_selected = int(app_config.speed_step)
 	}
+	settings.focus_pending = true
 	dirty = true
 }
 
@@ -126,6 +141,17 @@ apply_settings_picker :: proc(index: int) {
 			app_config.default_quality = Quality_Preference(index)
 			_ = save_config()
 		}
+	case .Default_Speed:
+		_, _, count := speed_bounds()
+		if index >= 0 && index < count {
+			app_config.default_speed = speed_option_value(index)
+			_ = save_config()
+		}
+	case .Speed_Step:
+		if index >= 0 && index < len(SPEED_STEPS) {
+			app_config.speed_step = Speed_Step(index)
+			_ = save_config()
+		}
 	}
 	settings.picker = .None
 	dirty = true
@@ -141,6 +167,11 @@ picker_option_count :: proc() -> int {
 		return len(visible_default_sections(&buf))
 	case .Default_Quality:
 		return len(QUALITY_PREFS)
+	case .Default_Speed:
+		_, _, count := speed_bounds()
+		return count
+	case .Speed_Step:
+		return len(SPEED_STEPS)
 	}
 	return 0
 }
@@ -237,8 +268,10 @@ settings_key :: proc(code: sdl.Keycode) {
 			settings.picker = .None
 		case sdl.K_UP:
 			settings.picker_selected = max(0, settings.picker_selected - 1)
+			settings.focus_pending = true
 		case sdl.K_DOWN:
 			settings.picker_selected = min(max(0, count - 1), settings.picker_selected + 1)
+			settings.focus_pending = true
 		case sdl.K_RETURN, sdl.K_KP_ENTER:
 			apply_settings_picker(settings.picker_selected)
 		}
@@ -298,21 +331,17 @@ settings_key :: proc(code: sdl.Keycode) {
 			}
 		}
 	case sdl.K_RIGHT:
-		switch settings.category {
-		case .Playback:
-			open_settings_picker(settings.selected == 0 ? .Default_Section : .Default_Quality)
-		case .Sections:
-			if config_move_section(settings.selected, 1) {
-				settings.selected = min(count - 1, settings.selected + 1)
-				settings.focus_pending = true
-				_ = save_config()
-			}
-		case .Diagnostics:
+		if settings.category == .Sections && config_move_section(settings.selected, 1) {
+			settings.selected = min(count - 1, settings.selected + 1)
+			settings.focus_pending = true
+			_ = save_config()
 		}
 	case sdl.K_RETURN, sdl.K_KP_ENTER:
 		switch settings.category {
 		case .Playback:
-			open_settings_picker(settings.selected == 0 ? .Default_Section : .Default_Quality)
+			if settings.selected >= 0 && settings.selected < len(PLAYBACK_PICKERS) {
+				open_settings_picker(PLAYBACK_PICKERS[settings.selected])
+			}
 		case .Sections:
 			toggle_section_with_notice(settings.selected)
 		case .Diagnostics:
@@ -371,8 +400,7 @@ settings_pointer :: proc(activate: bool) {
 
 	switch settings.category {
 	case .Playback:
-		pickers := [2]Settings_Picker{.Default_Section, .Default_Quality}
-		for kind, i in pickers {
+		for kind, i in PLAYBACK_PICKERS {
 			if pointer_hit(clay.ID("settings-row", u32(i))) {
 				if activate {
 					settings.in_content = true
@@ -583,50 +611,6 @@ settings_switch :: proc(id: clay.ElementId, on, enabled: bool) {
 }
 
 @(private = "file")
-settings_radio :: proc(selected, focused: bool, row_bg: clay.Color) {
-	outer := scaled(22)
-	inner := scaled(10)
-	ring_w := u16(max(1, int(scaled(2))))
-	ring_color := focused ? COLOR_BACKGROUND : (selected ? COLOR_TEXT : COLOR_MUTED)
-	if clay.UI()(
-	{
-		layout = {
-			sizing = {width = clay.SizingFixed(outer), height = clay.SizingFixed(outer)},
-			padding = clay.PaddingAll(ring_w),
-		},
-		backgroundColor = ring_color,
-		cornerRadius = clay.CornerRadiusAll(outer / 2),
-	},
-	) {
-		if clay.UI()(
-		{
-			layout = {
-				sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
-				childAlignment = {x = .Center, y = .Center},
-			},
-			backgroundColor = row_bg,
-			cornerRadius = clay.CornerRadiusAll(max(0, outer / 2 - f32(ring_w))),
-		},
-		) {
-			if selected {
-				if clay.UI()(
-				{
-					layout = {
-						sizing = {
-							width = clay.SizingFixed(inner),
-							height = clay.SizingFixed(inner),
-						},
-					},
-					backgroundColor = ring_color,
-					cornerRadius = clay.CornerRadiusAll(inner / 2),
-				},
-				) {}
-			}
-		}
-	}
-}
-
-@(private = "file")
 settings_picker_layout :: proc() {
 	if settings.picker == .None {return}
 	modal_scrim()
@@ -634,7 +618,18 @@ settings_picker_layout :: proc() {
 	width := min(scaled(420), safe_width() - scaled(portrait ? 32 : 64))
 	radius := scaled(28)
 	row_h := scaled(view.mobile ? 56 : 50)
-	title := settings.picker == .Default_Section ? "Default section" : "Default quality"
+	title: string
+	switch settings.picker {
+	case .None:
+	case .Default_Section:
+		title = "Default section"
+	case .Default_Quality:
+		title = "Default quality"
+	case .Default_Speed:
+		title = "Default speed"
+	case .Speed_Step:
+		title = "Speed step"
+	}
 	if clay.UI(clay.ID("settings-picker"))(
 	{
 		layout = {
@@ -672,19 +667,28 @@ settings_picker_layout :: proc() {
 			sec_buf: [len(Navigation)]Navigation
 			sec_items := visible_default_sections(&sec_buf)
 			cur_sec := config_effective_default_section()
-			count := settings.picker == .Default_Section ? len(sec_items) : len(QUALITY_PREFS)
+			cur_speed_idx := speed_option_index(config_default_speed())
+			count := picker_option_count()
 			for i in 0 ..< count {
 				opt_id := clay.ID("settings-picker-option", u32(i))
 				focused := !touch_mode && settings.picker_selected == i
 				hovered := !focused && pointer_hovered(opt_id)
 				opt_label: string
 				active: bool
-				if settings.picker == .Default_Section {
+				switch settings.picker {
+				case .None:
+				case .Default_Section:
 					opt_label = NAV_ITEMS[sec_items[i]].label
 					active = sec_items[i] == cur_sec
-				} else {
+				case .Default_Quality:
 					opt_label = QUALITY_PREFS[Quality_Preference(i)].label
 					active = Quality_Preference(i) == app_config.default_quality
+				case .Default_Speed:
+					opt_label = format_speed(speed_option_value(i))
+					active = i == cur_speed_idx
+				case .Speed_Step:
+					opt_label = SPEED_STEPS[Speed_Step(i)].label
+					active = Speed_Step(i) == app_config.speed_step
 				}
 				bg := focused ? COLOR_TEXT : (hovered ? COLOR_HOVER : COLOR_SURFACE)
 				fg := focused ? COLOR_BACKGROUND : COLOR_TEXT
@@ -700,8 +704,11 @@ settings_picker_layout :: proc() {
 					cornerRadius = clay.CornerRadiusAll(row_h / 2),
 				},
 				) {
-					settings_radio(active, focused, bg)
 					label(opt_label, .Small, fg)
+					if active {
+						if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+						icon(.Check, 20, focused ? &TINT_DARK : nil)
+					}
 				}
 			}
 		}
@@ -766,6 +773,22 @@ settings_active_pane :: proc() {
 					"Preferred stream resolution",
 					QUALITY_PREFS[app_config.default_quality].label,
 					"settings-default-quality-value",
+					m3_card_corners(false, false),
+				)
+				settings_option_row(
+					2,
+					"Default speed",
+					"Playback speed when a video starts",
+					format_speed(config_default_speed()),
+					"settings-default-speed-value",
+					m3_card_corners(false, false),
+				)
+				settings_option_row(
+					3,
+					"Speed step",
+					"Increment for speed menu and keys",
+					SPEED_STEPS[app_config.speed_step].label,
+					"settings-speed-step-value",
 					m3_card_corners(false, true),
 				)
 			case .Sections:
